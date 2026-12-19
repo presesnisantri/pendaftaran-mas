@@ -29,14 +29,6 @@ export function AdminLoginPage({
   const [error, setError] = React.useState("");
 
   React.useEffect(() => {
-    const isDark = localStorage.getItem("mas-admin-theme") === "dark";
-    document.documentElement.classList.toggle("dark", isDark);
-    return () => {
-      document.documentElement.classList.remove("dark");
-    };
-  }, []);
-
-  React.useEffect(() => {
     apiJson<{ ok: boolean; hasAdmin: boolean }>("/api/admin/bootstrap-status")
       .then((res) => setHasAdmin(res.hasAdmin))
       .catch(() => setHasAdmin(true))

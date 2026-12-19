@@ -666,7 +666,7 @@ export function AdminDashboardPage({
             <ThemeTogglerButton
               variant="outline"
               size="sm"
-              modes={["light", "dark", "system"]}
+              modes={["light", "dark"]}
               aria-label="Ubah Tema"
             />
 

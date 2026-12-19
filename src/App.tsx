@@ -9,7 +9,9 @@ import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
 export function App() {
   const [pathname, setPathname] = React.useState(() => window.location.pathname);
   const [admin, setAdmin] = React.useState<{ username: string; nama: string } | null>(null);
-  const [checkingAdmin, setCheckingAdmin] = React.useState(false);
+  const [checkingAdmin, setCheckingAdmin] = React.useState(() =>
+    window.location.pathname.startsWith("/admin")
+  );
 
   const navigate = React.useCallback((nextPath: string) => {
     window.history.pushState({}, "", nextPath);
