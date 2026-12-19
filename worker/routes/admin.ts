@@ -1,0 +1,911 @@
+import { Hono } from "hono";
+import * as XLSX from "xlsx";
+import type { CabangLomba, Env, Variables } from "../types";
+import {
+  clearAdminSessionCookie,
+  constantTimeStringEqual,
+  createSessionToken,
+  hashPassword,
+  requireAdmin,
+  setAdminSessionCookie,
+  verifyPassword,
+} from "../lib/auth";
+import {
+  checkRateLimit,
+  cleanDaerahCode,
+  cleanText,
+  clearFailedAttempts,
+  formatOpsiText,
+  normalizeKategoriPeserta,
+  parseDaerahList,
+  recordFailedAttempt,
+  toSlug,
+} from "../lib/security";
+import { deleteFromGDrive, downloadFromGDrive } from "../lib/gdrive";
+
+export const adminRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+function getClientIp(c: { req: { header: (name: string) => string | undefined } }): string {
+  return (
+    c.req.header("cf-connecting-ip") ||
+    c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "local"
+  );
+}
+
+adminRoutes.get("/bootstrap-status", async (c) => {
+  const row = await c.env.DB.prepare("SELECT COUNT(*) AS total FROM admins").first<{
+    total: number;
+  }>();
+  return c.json({ ok: true, hasAdmin: (row?.total ?? 0) > 0 });
+});
+
+adminRoutes.post("/bootstrap", async (c) => {
+  const existing = await c.env.DB.prepare("SELECT COUNT(*) AS total FROM admins").first<{
+    total: number;
+  }>();
+  if ((existing?.total ?? 0) > 0) {
+    return c.json({ ok: false, error: "Admin sudah terdaftar. Gunakan halaman login." }, 403);
+  }
+
+  const setupKey = c.env.ADMIN_SETUP_KEY?.trim();
+  if (!setupKey || setupKey.length < 12) {
+    return c.json(
+      { ok: false, error: "ADMIN_SETUP_KEY belum dikonfigurasi pada secret server." },
+      503
+    );
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const providedKey = cleanText(body?.setupKey, 128);
+  const username = cleanText(body?.username, 32).toLowerCase();
+  const nama = cleanText(body?.nama, 80);
+  const password = typeof body?.password === "string" ? body.password : "";
+
+  if (!constantTimeStringEqual(providedKey, setupKey)) {
+    return c.json({ ok: false, error: "Kunci setup admin tidak valid." }, 403);
+  }
+  if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
+    return c.json(
+      { ok: false, error: "Username harus 3-32 karakter (huruf kecil, angka, ., _, -)." },
+      400
+    );
+  }
+  if (nama.length < 2) {
+    return c.json({ ok: false, error: "Nama admin wajib diisi." }, 400);
+  }
+  if (password.length < 8) {
+    return c.json({ ok: false, error: "Password minimal 8 karakter." }, 400);
+  }
+
+  const passwordHash = await hashPassword(password);
+  const inserted = await c.env.DB.prepare(
+    "INSERT INTO admins (username, password_hash, nama) VALUES (?, ?, ?)"
+  )
+    .bind(username, passwordHash, nama)
+    .run();
+
+  const token = await createSessionToken(
+    { sub: Number(inserted.meta.last_row_id), username, nama },
+    c.env.SESSION_SECRET
+  );
+  const isHttps = new URL(c.req.url).protocol === "https:";
+  setAdminSessionCookie(c, token, isHttps);
+
+  return c.json({ ok: true, admin: { username, nama } }, 201);
+});
+
+adminRoutes.post("/login", async (c) => {
+  const ip = getClientIp(c);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const username = cleanText(body?.username, 32).toLowerCase();
+  const password = typeof body?.password === "string" ? body.password : "";
+
+  const ipKey = `ip:${ip}`;
+  const userKey = `user:${username || "unknown"}`;
+
+  const [ipLimit, userLimit] = await Promise.all([
+    checkRateLimit(c.env.DB, ipKey),
+    checkRateLimit(c.env.DB, userKey),
+  ]);
+
+  if (!ipLimit.allowed || !userLimit.allowed) {
+    const retryAfter = Math.max(ipLimit.retryAfterSec, userLimit.retryAfterSec);
+    return c.json(
+      {
+        ok: false,
+        error: `Terlalu banyak percobaan login. Coba lagi dalam ${Math.ceil(retryAfter / 60)} menit.`,
+      },
+      429
+    );
+  }
+
+  if (!username || !password) {
+    return c.json({ ok: false, error: "Username dan password wajib diisi." }, 400);
+  }
+
+  const admin = await c.env.DB.prepare(
+    "SELECT id, username, password_hash, nama FROM admins WHERE username = ?"
+  )
+    .bind(username)
+    .first<{ id: number; username: string; password_hash: string; nama: string }>();
+
+  if (!admin || !(await verifyPassword(password, admin.password_hash))) {
+    await Promise.all([
+      recordFailedAttempt(c.env.DB, ipKey),
+      recordFailedAttempt(c.env.DB, userKey),
+    ]);
+    return c.json({ ok: false, error: "Username atau password salah." }, 401);
+  }
+
+  await Promise.all([
+    clearFailedAttempts(c.env.DB, ipKey),
+    clearFailedAttempts(c.env.DB, userKey),
+  ]);
+
+  const token = await createSessionToken(
+    { sub: admin.id, username: admin.username, nama: admin.nama },
+    c.env.SESSION_SECRET
+  );
+  const isHttps = new URL(c.req.url).protocol === "https:";
+  setAdminSessionCookie(c, token, isHttps);
+
+  return c.json({
+    ok: true,
+    admin: { id: admin.id, username: admin.username, nama: admin.nama },
+  });
+});
+
+adminRoutes.post("/logout", (c) => {
+  clearAdminSessionCookie(c);
+  return c.json({ ok: true });
+});
+
+// Semua endpoint di bawah wajib terautentikasi
+adminRoutes.use("/*", requireAdmin);
+
+adminRoutes.get("/me", (c) => {
+  return c.json({ ok: true, admin: c.get("admin") });
+});
+
+adminRoutes.get("/stats", async (c) => {
+  const [totalReg, totalPeserta, statusRows, perCabang] = await Promise.all([
+    c.env.DB.prepare("SELECT COUNT(*) AS total FROM pendaftaran").first<{ total: number }>(),
+    c.env.DB.prepare("SELECT COUNT(*) AS total FROM peserta_anggota").first<{ total: number }>(),
+    c.env.DB.prepare(
+      "SELECT status, COUNT(*) AS total FROM pendaftaran GROUP BY status"
+    ).all<{ status: string; total: number }>(),
+    c.env.DB.prepare(
+      `SELECT c.id, c.nama, c.kategori, c.wajib_kk, c.wajib_naskah,
+              COUNT(p.id) AS total_pendaftaran
+       FROM cabang_lomba c
+       LEFT JOIN pendaftaran p ON p.cabang_id = c.id
+       GROUP BY c.id
+       ORDER BY c.id ASC`
+    ).all<{
+      id: number;
+      nama: string;
+      kategori: string;
+      wajib_kk: number;
+      wajib_naskah: number;
+      total_pendaftaran: number;
+    }>(),
+  ]);
+
+  return c.json({
+    ok: true,
+    stats: {
+      total_pendaftaran: totalReg?.total ?? 0,
+      total_peserta: totalPeserta?.total ?? 0,
+      status_counts: statusRows.results,
+      per_cabang: perCabang.results,
+    },
+  });
+});
+
+// CRUD Cabang Lomba
+adminRoutes.get("/cabang", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT * FROM cabang_lomba ORDER BY id ASC"
+  ).all<CabangLomba>();
+  return c.json({ ok: true, cabang: results });
+});
+
+adminRoutes.post("/cabang", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const nama = cleanText(body?.nama, 80);
+  const kategori = body?.kategori === "tim" ? "tim" : "individu";
+  const kategoriPeserta = normalizeKategoriPeserta(body?.kategori_peserta);
+  const kategoriOpsi = formatOpsiText(body?.kategori_opsi);
+  const peranAnggotaOpsi = kategori === "tim" ? formatOpsiText(body?.peran_anggota_opsi) : "";
+  const minAnggota = 1;
+  const maxAnggota =
+    kategori === "individu" ? 1 : Math.max(1, Math.min(20, Number(body?.max_anggota) || 3));
+  const namaTimAktif = kategori === "tim" && body?.nama_tim_aktif !== false && body?.nama_tim_aktif !== 0 ? 1 : 0;
+  const wajibKk = body?.wajib_kk ? 1 : 0;
+  const wajibNaskah = body?.wajib_naskah ? 1 : 0;
+  const rawBatas = Number(body?.batas_daerah);
+  const batasDaerah = Number.isFinite(rawBatas) ? Math.max(0, Math.min(100, Math.floor(rawBatas))) : 1;
+  const aktif = body?.aktif === false ? 0 : 1;
+  const deskripsi = cleanText(body?.deskripsi, 250);
+
+  if (nama.length < 2) {
+    return c.json({ ok: false, error: "Nama cabang lomba minimal 2 karakter." }, 400);
+  }
+
+  const slug = toSlug(cleanText(body?.slug, 60) || nama);
+  if (!slug) {
+    return c.json({ ok: false, error: "Slug cabang tidak valid." }, 400);
+  }
+
+  try {
+    const res = await c.env.DB.prepare(
+      `INSERT INTO cabang_lomba
+       (nama, slug, kategori, kategori_peserta, kategori_opsi, peran_anggota_opsi, min_anggota, max_anggota, nama_tim_aktif, wajib_kk, wajib_naskah, batas_daerah, aktif, deskripsi)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        nama,
+        slug,
+        kategori,
+        kategoriPeserta,
+        kategoriOpsi,
+        peranAnggotaOpsi,
+        minAnggota,
+        maxAnggota,
+        namaTimAktif,
+        wajibKk,
+        wajibNaskah,
+        batasDaerah,
+        aktif,
+        deskripsi
+      )
+      .run();
+    return c.json({ ok: true, id: res.meta.last_row_id }, 201);
+  } catch {
+    return c.json({ ok: false, error: "Nama atau slug cabang lomba sudah digunakan." }, 409);
+  }
+});
+
+adminRoutes.put("/cabang/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID cabang tidak valid." }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const nama = cleanText(body?.nama, 80);
+  const kategori = body?.kategori === "tim" ? "tim" : "individu";
+  const kategoriPeserta = normalizeKategoriPeserta(body?.kategori_peserta);
+  const kategoriOpsi = formatOpsiText(body?.kategori_opsi);
+  const peranAnggotaOpsi = kategori === "tim" ? formatOpsiText(body?.peran_anggota_opsi) : "";
+  const minAnggota = 1;
+  const maxAnggota =
+    kategori === "individu" ? 1 : Math.max(1, Math.min(20, Number(body?.max_anggota) || 3));
+  const namaTimAktif = kategori === "tim" && body?.nama_tim_aktif !== false && body?.nama_tim_aktif !== 0 ? 1 : 0;
+  const wajibKk = body?.wajib_kk ? 1 : 0;
+  const wajibNaskah = body?.wajib_naskah ? 1 : 0;
+  const rawBatas = Number(body?.batas_daerah);
+  const batasDaerah = Number.isFinite(rawBatas) ? Math.max(0, Math.min(100, Math.floor(rawBatas))) : 1;
+  const aktif = body?.aktif ? 1 : 0;
+  const deskripsi = cleanText(body?.deskripsi, 250);
+
+  if (nama.length < 2) {
+    return c.json({ ok: false, error: "Nama cabang lomba minimal 2 karakter." }, 400);
+  }
+
+  try {
+    await c.env.DB.prepare(
+      `UPDATE cabang_lomba
+       SET nama = ?, kategori = ?, kategori_peserta = ?, kategori_opsi = ?, peran_anggota_opsi = ?, min_anggota = ?, max_anggota = ?,
+           nama_tim_aktif = ?, wajib_kk = ?, wajib_naskah = ?, batas_daerah = ?, aktif = ?, deskripsi = ?
+       WHERE id = ?`
+    )
+      .bind(
+        nama,
+        kategori,
+        kategoriPeserta,
+        kategoriOpsi,
+        peranAnggotaOpsi,
+        minAnggota,
+        maxAnggota,
+        namaTimAktif,
+        wajibKk,
+        wajibNaskah,
+        batasDaerah,
+        aktif,
+        deskripsi,
+        id
+      )
+      .run();
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "Gagal memperbarui cabang lomba (nama mungkin duplikat)." }, 409);
+  }
+});
+
+adminRoutes.delete("/cabang/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID cabang tidak valid." }, 400);
+  }
+
+  const used = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM pendaftaran WHERE cabang_id = ?"
+  )
+    .bind(id)
+    .first<{ total: number }>();
+
+  if ((used?.total ?? 0) > 0) {
+    return c.json(
+      {
+        ok: false,
+        error: "Cabang lomba tidak dapat dihapus karena sudah memiliki pendaftar. Nonaktifkan saja.",
+      },
+      409
+    );
+  }
+
+  await c.env.DB.prepare("DELETE FROM cabang_lomba WHERE id = ?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+// Daftar & Detail Pendaftaran
+adminRoutes.get("/pendaftaran", async (c) => {
+  const cabangId = Number(c.req.query("cabang_id") || 0);
+  const status = cleanText(c.req.query("status") || "", 20);
+  const q = cleanText(c.req.query("q") || "", 60);
+
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (cabangId > 0) {
+    conditions.push("p.cabang_id = ?");
+    params.push(cabangId);
+  }
+  if (["terdaftar", "terverifikasi", "ditolak"].includes(status)) {
+    conditions.push("p.status = ?");
+    params.push(status);
+  }
+  if (q) {
+    conditions.push(
+      `(p.kode_pendaftaran LIKE ? OR p.nama_utama LIKE ? OR p.nis_utama LIKE ? OR p.asrama_utama LIKE ? OR COALESCE(p.nama_tim, '') LIKE ?)`
+    );
+    const like = `%${q}%`;
+    params.push(like, like, like, like, like);
+  }
+
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const sql = `
+    SELECT p.*, c.nama AS cabang_nama, c.kategori, c.kategori_peserta, c.wajib_kk, c.wajib_naskah,
+           (SELECT COUNT(*) FROM peserta_anggota a WHERE a.pendaftaran_id = p.id) AS jumlah_anggota
+    FROM pendaftaran p
+    JOIN cabang_lomba c ON c.id = p.cabang_id
+    ${whereSql}
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT 300
+  `;
+
+  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  return c.json({ ok: true, pendaftaran: results });
+});
+
+adminRoutes.get("/pendaftaran/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  const row = await c.env.DB.prepare(
+    `SELECT p.*, c.nama AS cabang_nama, c.kategori, c.kategori_peserta, c.wajib_kk, c.wajib_naskah
+     FROM pendaftaran p
+     JOIN cabang_lomba c ON c.id = p.cabang_id
+     WHERE p.id = ?`
+  )
+    .bind(id)
+    .first();
+
+  if (!row) {
+    return c.json({ ok: false, error: "Data pendaftaran tidak ditemukan." }, 404);
+  }
+
+  const { results: anggota } = await c.env.DB.prepare(
+    "SELECT * FROM peserta_anggota WHERE pendaftaran_id = ? ORDER BY urutan ASC"
+  )
+    .bind(id)
+    .all();
+
+  return c.json({ ok: true, pendaftaran: row, anggota });
+});
+
+adminRoutes.patch("/pendaftaran/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const status = cleanText(body?.status, 20);
+  const catatan = cleanText(body?.catatan_admin, 300);
+
+  if (!["terdaftar", "terverifikasi", "ditolak"].includes(status)) {
+    return c.json({ ok: false, error: "Status verifikasi tidak valid." }, 400);
+  }
+
+  await c.env.DB.prepare(
+    "UPDATE pendaftaran SET status = ?, catatan_admin = ? WHERE id = ?"
+  )
+    .bind(status, catatan, id)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+adminRoutes.delete("/pendaftaran/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  const reg = await c.env.DB.prepare(
+    "SELECT kk_file_id, naskah_file_id FROM pendaftaran WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ kk_file_id: string | null; naskah_file_id: string | null }>();
+
+  if (!reg) {
+    return c.json({ ok: false, error: "Data pendaftaran tidak ditemukan." }, 404);
+  }
+
+  const { results: anggota } = await c.env.DB.prepare(
+    "SELECT kts_file_id FROM peserta_anggota WHERE pendaftaran_id = ?"
+  )
+    .bind(id)
+    .all<{ kts_file_id: string }>();
+
+  const fileIds: string[] = [];
+  if (reg.kk_file_id) fileIds.push(reg.kk_file_id);
+  if (reg.naskah_file_id) fileIds.push(reg.naskah_file_id);
+  for (const a of anggota) {
+    if (a.kts_file_id) fileIds.push(a.kts_file_id);
+  }
+
+  await c.env.DB.prepare("DELETE FROM pendaftaran WHERE id = ?").bind(id).run();
+  await Promise.all(fileIds.map((fid) => deleteFromGDrive(c.env, fid)));
+
+  return c.json({ ok: true });
+});
+
+// Proxy berkas peserta agar admin tidak perlu membuka Google Drive
+adminRoutes.get("/files/:fileId", async (c) => {
+  const fileId = cleanText(c.req.param("fileId"), 200);
+  if (!fileId || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) {
+    return c.json({ ok: false, error: "ID berkas tidak valid." }, 400);
+  }
+
+  const owned = await c.env.DB.prepare(
+    `SELECT 1 AS ok FROM peserta_anggota WHERE kts_file_id = ?
+     UNION ALL
+     SELECT 1 AS ok FROM pendaftaran WHERE kk_file_id = ? OR naskah_file_id = ?
+     LIMIT 1`
+  )
+    .bind(fileId, fileId, fileId)
+    .first<{ ok: number }>();
+
+  if (!owned) {
+    return c.json({ ok: false, error: "Berkas tidak ditemukan pada data pendaftaran." }, 404);
+  }
+
+  const mode = c.req.query("mode") === "download" ? "attachment" : "inline";
+
+  try {
+    const file = await downloadFromGDrive(c.env, fileId);
+    const safeFileName = file.fileName.replace(/["\\\r\n]/g, "_");
+    const buffer = file.bytes.buffer.slice(
+      file.bytes.byteOffset,
+      file.bytes.byteOffset + file.bytes.byteLength
+    ) as ArrayBuffer;
+
+    return new Response(buffer, {
+      headers: {
+        "Content-Type": file.mimeType,
+        "Content-Disposition": `${mode}; filename="${safeFileName}"`,
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Gagal memuat berkas.";
+    return c.json({ ok: false, error: msg }, 502);
+  }
+});
+
+function sanitizeExcelText(value: unknown): string {
+  const str = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+// Ekspor Excel (.xlsx) dengan filter opsional Asrama/Daerah & Cabang Lomba
+adminRoutes.get("/export", async (c) => {
+  const daerahRow = await c.env.DB.prepare(
+    "SELECT value FROM app_settings WHERE key = 'daerah_list'"
+  ).first<{ value: string }>();
+  const daerahList = parseDaerahList(daerahRow?.value);
+  const rawDaerah = cleanDaerahCode(c.req.query("daerah"));
+  const daerah = daerahList.includes(rawDaerah) ? rawDaerah : "";
+  const cabangId = Number(c.req.query("cabang_id") || 0);
+
+  const conditions: string[] = [];
+  const binds: (string | number)[] = [];
+
+  if (daerah) {
+    conditions.push(
+      "(UPPER(TRIM(a.asrama)) = ? OR UPPER(TRIM(a.asrama)) LIKE ? OR UPPER(TRIM(a.asrama)) LIKE ?)"
+    );
+    binds.push(daerah, `${daerah}-%`, `${daerah} %`);
+  }
+
+  let cabangFilterNama = "";
+  let cabangFilterSlug = "";
+  if (cabangId > 0) {
+    const cabangRow = await c.env.DB.prepare(
+      "SELECT nama, slug FROM cabang_lomba WHERE id = ?"
+    )
+      .bind(cabangId)
+      .first<{ nama: string; slug: string }>();
+    if (!cabangRow) {
+      return c.json({ ok: false, error: "Cabang lomba tidak ditemukan." }, 404);
+    }
+    cabangFilterNama = cabangRow.nama;
+    cabangFilterSlug = cabangRow.slug;
+    conditions.push("p.cabang_id = ?");
+    binds.push(cabangId);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const [{ results }, judulRow] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT p.kode_pendaftaran, c.nama AS cabang_nama, c.kategori, p.kategori_pilihan, p.nama_tim,
+              a.urutan, a.nama AS anggota_nama, a.peran, a.asrama, a.nis, a.kts_file_id,
+              p.kk_file_id, p.naskah_file_id, p.status, p.catatan_admin, p.created_at
+       FROM pendaftaran p
+       JOIN cabang_lomba c ON c.id = p.cabang_id
+       JOIN peserta_anggota a ON a.pendaftaran_id = p.id
+       ${whereClause}
+       ORDER BY c.nama ASC, p.created_at DESC, p.id DESC, a.urutan ASC`
+    )
+      .bind(...binds)
+      .all<Record<string, unknown>>(),
+    c.env.DB.prepare("SELECT value FROM app_settings WHERE key = 'judul_acara'").first<{
+      value: string;
+    }>(),
+  ]);
+
+  if (results.length === 0) {
+    return c.json({ ok: false, error: "Tidak ada data pendaftaran untuk filter tersebut." }, 404);
+  }
+
+  const judulAcara = judulRow?.value?.trim() || "Musabaqah Akhirus Sanah (MAS)";
+  const filterParts: string[] = [];
+  if (daerah) {
+    filterParts.push(`Asrama ${daerah}`);
+  }
+  if (cabangFilterNama) {
+    filterParts.push(`Cabang ${cabangFilterNama}`);
+  }
+  const subtitle =
+    filterParts.length > 0
+      ? `Filter: ${filterParts.join(" • ")}`
+      : "Filter: Semua Asrama • Semua Cabang Lomba";
+
+  const origin = new URL(c.req.url).origin;
+  const fileDownloadLink = (fileId: unknown) => {
+    const id = typeof fileId === "string" ? fileId.trim() : "";
+    return id ? `${origin}/api/admin/files/${encodeURIComponent(id)}?mode=download` : "";
+  };
+
+  const headers = [
+    "No",
+    "Kode Pendaftaran",
+    "Cabang Lomba",
+    "Tipe Peserta",
+    "Kategori Lomba",
+    "Nama Tim",
+    "Urutan Anggota",
+    "Nama Peserta",
+    "Peran / Kategori Anggota",
+    "Asrama",
+    "NIS (KTS)",
+    "Link Foto KTS",
+    "Link Foto KK",
+    "Link Naskah",
+    "Status",
+    "Catatan Admin",
+    "Waktu Daftar",
+  ];
+
+  const aoa: (string | number)[][] = [
+    [`Daftar Peserta ${judulAcara}`],
+    [subtitle],
+    [],
+    headers,
+  ];
+
+  results.forEach((r, idx) => {
+    aoa.push([
+      idx + 1,
+      sanitizeExcelText(r.kode_pendaftaran),
+      sanitizeExcelText(r.cabang_nama),
+      sanitizeExcelText(r.kategori),
+      sanitizeExcelText(r.kategori_pilihan ?? ""),
+      sanitizeExcelText(r.nama_tim ?? ""),
+      Number(r.urutan ?? 1),
+      sanitizeExcelText(r.anggota_nama),
+      sanitizeExcelText(r.peran ?? ""),
+      sanitizeExcelText(r.asrama),
+      sanitizeExcelText(r.nis),
+      fileDownloadLink(r.kts_file_id),
+      fileDownloadLink(r.kk_file_id),
+      fileDownloadLink(r.naskah_file_id),
+      sanitizeExcelText(r.status),
+      sanitizeExcelText(r.catatan_admin ?? ""),
+      sanitizeExcelText(r.created_at),
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } },
+  ];
+
+  // Pastikan Kode Pendaftaran (kolom 1) dan NIS (kolom 10) tetap berformat teks
+  for (let rowIdx = 4; rowIdx < aoa.length; rowIdx++) {
+    for (const colIdx of [1, 10]) {
+      const addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+      if (ws[addr]) {
+        ws[addr].t = "s";
+        ws[addr].z = "@";
+      }
+    }
+  }
+
+  ws["!cols"] = [
+    { wch: 5 },  // No
+    { wch: 18 }, // Kode Pendaftaran
+    { wch: 24 }, // Cabang Lomba
+    { wch: 12 }, // Tipe Peserta
+    { wch: 16 }, // Kategori Lomba
+    { wch: 20 }, // Nama Tim
+    { wch: 10 }, // Urutan
+    { wch: 26 }, // Nama Peserta
+    { wch: 20 }, // Peran
+    { wch: 12 }, // Asrama
+    { wch: 16 }, // NIS
+    { wch: 30 }, // KTS
+    { wch: 30 }, // KK
+    { wch: 30 }, // Naskah
+    { wch: 14 }, // Status
+    { wch: 24 }, // Catatan Admin
+    { wch: 20 }, // Waktu Daftar
+  ];
+
+  ws["!rows"] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 10 }, { hpt: 22 }];
+
+  const wb = XLSX.utils.book_new();
+  const sheetName = (daerah ? `Asrama ${daerah}` : cabangFilterNama || "Daftar Peserta")
+    .replace(/[\\/?*[\]:]/g, " ")
+    .slice(0, 31);
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+
+  const xlsxBuffer = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+
+  const datePart = new Date().toISOString().slice(0, 10);
+  const nameParts = ["pendaftaran-mas"];
+  if (daerah) nameParts.push(`asrama-${daerah}`);
+  if (cabangFilterSlug) nameParts.push(cabangFilterSlug);
+  nameParts.push(datePart);
+  const filename = `${nameParts.join("-")}.xlsx`;
+
+  return new Response(xlsxBuffer, {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+// Pengaturan Aplikasi
+function normalizeWaDigits(raw: unknown): string {
+  const digits = cleanText(raw, 30).replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("8")) return `62${digits}`;
+  return digits;
+}
+
+function parseWaContactsFromMap(
+  map: Record<string, string>
+): Array<{ label: string; nomor: string; pesan?: string }> {
+  const rawJson = map.wa_contacts?.trim();
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (Array.isArray(parsed)) {
+        const list = parsed
+          .map((item) => {
+            if (!item || typeof item !== "object") return null;
+            const rec = item as Record<string, unknown>;
+            const nomor = normalizeWaDigits(rec.nomor);
+            if (!nomor) return null;
+            const label = cleanText(rec.label, 40) || "Narahubung";
+            const pesan = cleanText(rec.pesan, 300);
+            return pesan ? { label, nomor, pesan } : { label, nomor };
+          })
+          .filter((item): item is { label: string; nomor: string; pesan?: string } => item !== null)
+          .slice(0, 10);
+        if (list.length > 0) return list;
+      }
+    } catch {
+      // Abaikan JSON rusak dan lanjutkan ke fallback data lama
+    }
+  }
+
+  const legacyNomor = normalizeWaDigits(map.wa_nomor);
+  if (legacyNomor) {
+    return [
+      {
+        label: cleanText(map.wa_label, 40) || "Narahubung",
+        nomor: legacyNomor,
+      },
+    ];
+  }
+  return [];
+}
+
+adminRoutes.get("/settings", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT key, value FROM app_settings").all<{
+    key: string;
+    value: string;
+  }>();
+  const map: Record<string, string> = {};
+  for (const r of results) map[r.key] = r.value;
+  return c.json({
+    ok: true,
+    settings: {
+      cetak_kartu_aktif: map.cetak_kartu_aktif === "true",
+      pendaftaran_dibuka: map.pendaftaran_dibuka !== "false",
+      judul_acara: map.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
+      wa_aktif: map.wa_aktif === "true",
+      wa_nomor: map.wa_nomor || "",
+      wa_label: map.wa_label || "Narahubung",
+      wa_pesan:
+        map.wa_pesan ||
+        "Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya tentang pendaftaran lomba.",
+      wa_contacts: parseWaContactsFromMap(map),
+      daerah_list: parseDaerahList(map.daerah_list),
+    },
+  });
+});
+
+adminRoutes.put("/settings", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const cetakKartu = body?.cetak_kartu_aktif ? "true" : "false";
+  const pendaftaranDibuka = body?.pendaftaran_dibuka ? "true" : "false";
+  const judulAcara = cleanText(body?.judul_acara, 100) || "Musabaqah Akhirus Sanah (MAS)";
+  const waAktif = body?.wa_aktif ? "true" : "false";
+  const waPesan = cleanText(body?.wa_pesan, 300);
+
+  const rawContacts = Array.isArray(body?.wa_contacts) ? body.wa_contacts : null;
+  const waContacts: Array<{ label: string; nomor: string; pesan?: string }> = [];
+
+  if (rawContacts) {
+    for (const item of rawContacts.slice(0, 10)) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const nomor = normalizeWaDigits(rec.nomor);
+      const label = cleanText(rec.label, 40) || "Narahubung";
+      const pesan = cleanText(rec.pesan, 300);
+      if (!nomor) continue;
+      if (nomor.length < 10) {
+        return c.json(
+          {
+            ok: false,
+            error: `Nomor WhatsApp untuk "${label}" tidak valid (minimal 10 digit).`,
+          },
+          400
+        );
+      }
+      waContacts.push(pesan ? { label, nomor, pesan } : { label, nomor });
+    }
+  } else {
+    const legacyNomor = normalizeWaDigits(body?.wa_nomor);
+    const legacyLabel = cleanText(body?.wa_label, 40) || "Narahubung";
+    if (legacyNomor) {
+      if (legacyNomor.length < 10) {
+        return c.json(
+          { ok: false, error: "Nomor WhatsApp narahubung tidak valid (minimal 10 digit)." },
+          400
+        );
+      }
+      waContacts.push({ label: legacyLabel, nomor: legacyNomor });
+    }
+  }
+
+  if (waAktif === "true" && waContacts.length === 0) {
+    return c.json(
+      { ok: false, error: "Tambahkan minimal 1 nomor WhatsApp narahubung yang valid." },
+      400
+    );
+  }
+
+  const firstContact = waContacts[0];
+  const waNomor = firstContact?.nomor || "";
+  const waLabel = firstContact?.label || "Narahubung";
+  const waContactsJson = JSON.stringify(waContacts);
+
+  const rawDaerahList = Array.isArray(body?.daerah_list) ? body.daerah_list : null;
+  let daerahList: string[] | null = null;
+  if (rawDaerahList !== null) {
+    const cleaned = parseDaerahList(rawDaerahList);
+    const hasInvalid = rawDaerahList.some((entry) => {
+      const code = cleanDaerahCode(entry);
+      return !code || !/^[A-Z0-9][A-Z0-9._\s-]*$/.test(code);
+    });
+    if (rawDaerahList.length === 0 || hasInvalid) {
+      return c.json(
+        {
+          ok: false,
+          error:
+            "Daftar asrama tidak boleh kosong dan hanya boleh berisi huruf, angka, spasi, titik, garis bawah, atau tanda hubung.",
+        },
+        400
+      );
+    }
+    daerahList = cleaned;
+  }
+
+  const statements = [
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('cetak_kartu_aktif', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(cetakKartu),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('pendaftaran_dibuka', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(pendaftaranDibuka),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('judul_acara', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(judulAcara),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('wa_aktif', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(waAktif),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('wa_nomor', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(waNomor),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('wa_label', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(waLabel),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('wa_pesan', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(waPesan),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('wa_contacts', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(waContactsJson),
+  ];
+
+  if (daerahList) {
+    statements.push(
+      c.env.DB.prepare(
+        "INSERT INTO app_settings (key, value) VALUES ('daerah_list', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      ).bind(JSON.stringify(daerahList))
+    );
+  }
+
+  await c.env.DB.batch(statements);
+
+  return c.json({ ok: true });
+});

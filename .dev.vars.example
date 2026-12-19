@@ -1,0 +1,14 @@
+# Salin file ini menjadi ".dev.vars" untuk development lokal.
+# JANGAN PERNAH commit ".dev.vars" ke git atau menaruh nilai asli di kode sumber!
+
+# Kunci HMAC minimal 32 karakter acak (contoh: openssl rand -hex 32)
+SESSION_SECRET="ganti-dengan-secret-acak-minimal-32-karakter"
+
+# URL Web App Google Apps Script yang sudah di-deploy
+GDRIVE_WEBHOOK_URL="https://script.google.com/macros/s/GANTI_ID_DEPLOYMENT/exec"
+
+# Secret bersama antara Cloudflare Worker dan Google Apps Script (Script Properties)
+GDRIVE_SECRET="ganti-dengan-secret-gdrive-acak-minimal-32-karakter"
+
+# Kunci sekali pakai untuk membuat akun admin pertama lewat /api/admin/bootstrap
+ADMIN_SETUP_KEY="ganti-dengan-kunci-setup-admin-acak"
