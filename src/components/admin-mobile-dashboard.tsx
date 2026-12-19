@@ -1001,9 +1001,9 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.2, ease: ENTER_EASE }}
               onClick={() => setMenuOpen(false)}
-              className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]"
+              className="fixed inset-0 z-40 bg-black/45 will-change-[opacity]"
             />
 
             <motion.section
@@ -1011,10 +1011,9 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
               aria-modal="true"
               aria-label="Menu Navigasi Panel Panitia"
               initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 32, stiffness: 320 }}
-              className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] max-w-md flex-col gap-5 overflow-y-auto rounded-t-2xl border-t bg-card px-4 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-card-foreground shadow-2xl"
+              animate={{ y: 0, transition: { duration: 0.24, ease: ENTER_EASE } }}
+              exit={{ y: "100%", transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
+              className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] max-w-md flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-2xl border-t bg-card px-4 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-card-foreground shadow-xl transform-gpu will-change-transform"
             >
               {/* Drag Handle */}
               <div className="flex justify-center">
