@@ -11,7 +11,6 @@ import {
   Layers,
   LogOut,
   Menu,
-  MessageCircle,
   Moon,
   Pencil,
   Plus,
@@ -25,7 +24,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  buildWaUrl,
   isValidAsramaForDaerah,
   type AdminCabang,
   type PendaftaranRow,
@@ -183,23 +181,6 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
   const [mobileView, setMobileView] = React.useState<"asrama" | "main">("asrama");
   const [selectedAsrama, setSelectedAsrama] = React.useState<string>("ALL");
   const [menuOpen, setMenuOpen] = React.useState(false);
-  const [waPickerOpen, setWaPickerOpen] = React.useState(false);
-
-  const validWaContacts = React.useMemo(
-    () =>
-      waContacts
-        .map((c) => {
-          const href = buildWaUrl(c.nomor, c.pesan || waPesan);
-          if (!href) return null;
-          return {
-            label: c.label?.trim() || "Narahubung",
-            nomor: c.nomor,
-            href,
-          };
-        })
-        .filter((item): item is { label: string; nomor: string; href: string } => item !== null),
-    [waContacts, waPesan]
-  );
 
   // Per-asrama counts from unfiltered snapshot (falls back to regList)
   const asramaCounts = React.useMemo(() => {
@@ -238,41 +219,6 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     setMobileView("main");
   };
 
-  const renderFloatingWaPill = () => {
-    if (validWaContacts.length === 1) {
-      return (
-        <a
-          href={validWaContacts[0].href}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="WhatsApp Narahubung Panitia"
-          className="pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#16A34A] px-3.5 text-xs font-medium text-white shadow-sm transition-transform duration-150 active:scale-95"
-        >
-          <MessageCircle className="size-4" aria-hidden="true" />
-          <span>Narahubung</span>
-        </a>
-      );
-    }
-
-    return (
-      <button
-        type="button"
-        aria-label="WhatsApp Narahubung Panitia"
-        onClick={() => {
-          if (validWaContacts.length > 1) {
-            setWaPickerOpen(true);
-          } else {
-            notify("Nomor WhatsApp narahubung belum diatur di Pengaturan.");
-          }
-        }}
-        className="pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3.5 text-xs font-medium text-emerald-700 shadow-sm transition-transform duration-150 active:scale-95 dark:text-emerald-400"
-      >
-        <MessageCircle className="size-4" aria-hidden="true" />
-        <span>Narahubung</span>
-      </button>
-    );
-  };
-
   return (
     <div className="min-h-svh w-full bg-background text-foreground">
       {/* Toast Notification */}
@@ -302,17 +248,12 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
             transition={{ duration: 0.28, ease: ENTER_EASE }}
             className="mx-auto flex min-h-svh max-w-md flex-col px-4 pb-8"
           >
-            {/* Minimal Floating Top Bar: Solely WhatsApp Narahubung */}
-            <div className="pointer-events-none sticky top-0 z-30 flex items-center justify-end py-3">
-              {renderFloatingWaPill()}
-            </div>
-
             {/* Animated Intro Header */}
             <motion.header
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.24, delay: 0.04, ease: ENTER_EASE }}
-              className="pt-2 pb-4"
+              className="pt-6 pb-4"
             >
               <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1">
                 <ShieldCheck className="size-3.5 text-foreground" aria-hidden="true" />
@@ -403,9 +344,8 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
             transition={{ duration: 0.26, ease: ENTER_EASE }}
             className="mx-auto flex min-h-svh max-w-md flex-col px-4 pb-24"
           >
-            {/* Minimal Sticky Top Bar */}
-            <div className="sticky top-0 z-30 flex items-center justify-between bg-background/95 py-3 backdrop-blur-sm">
-              {activeSection === "peserta" ? (
+            {activeSection === "peserta" ? (
+              <div className="sticky top-0 z-30 flex items-center justify-start bg-background/95 py-3 backdrop-blur-sm">
                 <button
                   type="button"
                   onClick={() => setMobileView("asrama")}
@@ -418,12 +358,10 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                       : formatAsramaTitle(selectedAsrama)}
                   </span>
                 </button>
-              ) : (
-                <div />
-              )}
-
-              {renderFloatingWaPill()}
-            </div>
+              </div>
+            ) : (
+              <div className="pt-4" />
+            )}
 
             {activeSection === "peserta" ? (
               <>
@@ -1263,70 +1201,6 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                 </button>
               </footer>
             </motion.section>
-          </>
-        )}
-      </AnimatePresence>
-
-      {/* Multi-Contact WA Picker Sheet */}
-      <AnimatePresence>
-        {waPickerOpen && validWaContacts.length > 1 && (
-          <>
-            <motion.button
-              type="button"
-              aria-label="Tutup daftar narahubung"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setWaPickerOpen(false)}
-              className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Pilih narahubung WhatsApp"
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 32, stiffness: 320 }}
-              className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-t-2xl border-t bg-card px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl"
-            >
-              <div className="mb-3 flex justify-center">
-                <span className="h-1 w-10 rounded-full bg-border" />
-              </div>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold">Pilih Narahubung WhatsApp</h2>
-                <button
-                  type="button"
-                  aria-label="Tutup"
-                  onClick={() => setWaPickerOpen(false)}
-                  className="inline-flex size-9 items-center justify-center rounded-lg border"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-              <div className="flex flex-col gap-2">
-                {validWaContacts.map((c, idx) => (
-                  <a
-                    key={`${c.nomor}-${idx}`}
-                    href={c.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setWaPickerOpen(false)}
-                    className="flex min-h-[48px] items-center gap-3 rounded-xl border bg-background px-3.5 py-2.5 transition-colors hover:bg-muted"
-                  >
-                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-                      <MessageCircle className="size-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{c.label}</p>
-                      <p className="font-mono-code truncate text-xs text-muted-foreground">
-                        {c.nomor}
-                      </p>
-                    </div>
-                  </a>
-                ))}
-              </div>
-            </motion.div>
           </>
         )}
       </AnimatePresence>

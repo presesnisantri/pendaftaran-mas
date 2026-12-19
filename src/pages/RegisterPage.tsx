@@ -175,6 +175,52 @@ function PublicIntroOverlay({
           </motion.div>
         </div>
       )}
+
+      <AnimatePresence>
+        {show && (
+          <div
+            key="public-intro-theme-layer"
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-[61] flex items-center justify-center px-6 motion-reduce:hidden"
+          >
+            <div className="relative aspect-[14999.26/4148.79] w-[min(74vw,380px)]">
+              <motion.div
+                exit={{ opacity: 0, y: -8, transition: { duration: 0.2, ease: EASE_OUT } }}
+                className="absolute top-full left-1/2 mt-5 flex -translate-x-1/2 flex-col items-center gap-2.5 whitespace-nowrap will-change-transform"
+              >
+                <motion.span
+                  initial={{ scaleX: 0, opacity: 0 }}
+                  animate={{ scaleX: 1, opacity: 1 }}
+                  transition={{ duration: 0.42, delay: 1.2, ease: EASE_OUT }}
+                  className="block h-[2px] w-14 origin-center rounded-full bg-gradient-to-r from-transparent via-[#15803d] to-transparent will-change-transform dark:via-[#4ade80]"
+                />
+                <p className="flex items-center gap-2 text-[clamp(1.05rem,4.2vw,1.35rem)] font-semibold tracking-[0.04em]">
+                  <span className="inline-block overflow-hidden py-0.5">
+                    <motion.span
+                      initial={{ opacity: 0, y: "105%" }}
+                      animate={{ opacity: 1, y: "0%" }}
+                      transition={{ duration: 0.46, delay: 1.28, ease: EASE_OUT }}
+                      className="inline-block text-[#171717] will-change-transform dark:text-[#f5f5f5]"
+                    >
+                      Berdaya,
+                    </motion.span>
+                  </span>
+                  <span className="inline-block overflow-hidden py-0.5">
+                    <motion.span
+                      initial={{ opacity: 0, y: "105%" }}
+                      animate={{ opacity: 1, y: "0%" }}
+                      transition={{ duration: 0.48, delay: 1.42, ease: EASE_OUT }}
+                      className="inline-block bg-gradient-to-r from-[#15803d] to-[#22c55e] bg-clip-text text-transparent will-change-transform dark:from-[#4ade80] dark:to-[#86efac]"
+                    >
+                      Berdampak
+                    </motion.span>
+                  </span>
+                </p>
+              </motion.div>
+            </div>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -220,7 +266,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
     document.documentElement.style.overflow = "hidden";
     const timer = window.setTimeout(() => {
       setShowIntro(false);
-    }, 2050);
+    }, 2750);
     return () => {
       window.clearTimeout(timer);
       document.documentElement.style.overflow = "";
