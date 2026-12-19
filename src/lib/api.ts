@@ -81,6 +81,7 @@ export interface PendaftaranRow {
   kode_pendaftaran: string;
   cabang_id: number;
   cabang_nama: string;
+  daerah?: string;
   kategori: "individu" | "tim";
   kategori_pilihan?: string;
   kategori_peserta?: KategoriPeserta;

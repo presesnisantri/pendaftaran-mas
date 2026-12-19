@@ -81,6 +81,8 @@ import { Input } from "@/components/ui/input";
 import { ThemeTogglerButton } from "@/components/animate-ui/components/buttons/theme-toggler";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { AdminMobileDashboard } from "@/components/admin-mobile-dashboard";
 
 interface StatsData {
   total_pendaftaran: number;
@@ -123,6 +125,7 @@ export function AdminDashboardPage({
   onLogout: () => void;
   onNavigate: (path: string) => void;
 }) {
+  const isMobile = useIsMobile();
   const [activeSection, setActiveSection] = React.useState<AdminSection>("peserta");
 
   const [stats, setStats] = React.useState<StatsData>({
@@ -132,6 +135,7 @@ export function AdminDashboardPage({
   });
   const [cabangList, setCabangList] = React.useState<AdminCabang[]>([]);
   const [regList, setRegList] = React.useState<PendaftaranRow[]>([]);
+  const [allRegSnapshot, setAllRegSnapshot] = React.useState<PendaftaranRow[]>([]);
   const [loading, setLoading] = React.useState(true);
 
   // Filter peserta
@@ -260,6 +264,9 @@ export function AdminDashboardPage({
       setStats(st.stats);
       setCabangList(cb.cabang);
       setRegList(reg.pendaftaran);
+      if (!filterCabang && !filterStatus && !searchQuery) {
+        setAllRegSnapshot(reg.pendaftaran);
+      }
       setJudulAcara(stg.settings.judul_acara);
       setPendaftaranDibuka(stg.settings.pendaftaran_dibuka);
       setCetakKartuAktif(stg.settings.cetak_kartu_aktif);
@@ -476,7 +483,54 @@ export function AdminDashboardPage({
     stats.status_counts.find((s) => s.status === "terverifikasi")?.total ?? 0;
 
   return (
-    <SidebarProvider>
+    <>
+      {isMobile ? (
+        <AdminMobileDashboard
+          admin={admin}
+          activeSection={activeSection}
+          setActiveSection={setActiveSection}
+          stats={stats}
+          cabangList={cabangList}
+          regList={regList}
+          allRegSnapshot={allRegSnapshot}
+          loading={loading}
+          filterCabang={filterCabang}
+          setFilterCabang={setFilterCabang}
+          filterStatus={filterStatus}
+          setFilterStatus={setFilterStatus}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          openDetail={openDetail}
+          openNewCabang={openNewCabang}
+          openEditCabang={openEditCabang}
+          setConfirmDeleteCabangId={setConfirmDeleteCabangId}
+          exportingExcel={exportingExcel}
+          setExportDialogOpen={setExportDialogOpen}
+          judulAcara={judulAcara}
+          setJudulAcara={setJudulAcara}
+          pendaftaranDibuka={pendaftaranDibuka}
+          setPendaftaranDibuka={setPendaftaranDibuka}
+          cetakKartuAktif={cetakKartuAktif}
+          setCetakKartuAktif={setCetakKartuAktif}
+          waAktif={waAktif}
+          setWaAktif={setWaAktif}
+          waContacts={waContacts}
+          setWaContacts={setWaContacts}
+          waPesan={waPesan}
+          setWaPesan={setWaPesan}
+          daerahList={daerahList}
+          setDaerahList={setDaerahList}
+          newDaerah={newDaerah}
+          setNewDaerah={setNewDaerah}
+          savingSettings={savingSettings}
+          saveSettings={saveSettings}
+          toastMsg={toastMsg}
+          notify={notify}
+          onLogout={handleLogout}
+          onNavigate={onNavigate}
+        />
+      ) : (
+        <SidebarProvider>
       <Sidebar collapsible="icon" variant="inset">
         <SidebarHeader>
           <SidebarMenu>
@@ -1267,10 +1321,24 @@ export function AdminDashboardPage({
           )}
         </main>
       </SidebarInset>
+        </SidebarProvider>
+      )}
 
       {/* DIALOG DETAIL & MEDIA PESERTA */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent
+          className={
+            isMobile
+              ? "top-auto bottom-0 left-0 right-0 flex max-h-[90dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-2xl rounded-b-none p-0"
+              : "max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          }
+        >
+          {isMobile && (
+            <div className="flex justify-center pt-3 pb-1">
+              <span className="h-1 w-10 rounded-full bg-border" />
+            </div>
+          )}
+          <div className={isMobile ? "flex-1 overflow-y-auto px-4 pt-2 pb-4" : ""}>
           <DialogHeader>
             <DialogTitle>
               Detail Pendaftaran {detailReg?.kode_pendaftaran || ""}
@@ -1495,28 +1563,62 @@ export function AdminDashboardPage({
             </Tabs>
           )}
 
-          <DialogFooter className="mt-4 sm:justify-between">
-            {detailReg && (
+          </div>
+          {isMobile ? (
+            <div className="sticky bottom-0 z-20 flex flex-col gap-2 border-t bg-card px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               <RippleButton
-                variant="destructive"
-                size="sm"
-                onClick={() => setConfirmDeleteRegId(detailReg.id)}
+                onClick={saveDetail}
+                disabled={savingDetail}
+                className="min-h-[44px] w-full"
               >
-                <Trash2 className="size-4" /> Hapus Data
-                <RippleButtonRipples />
-              </RippleButton>
-            )}
-            <div className="flex gap-2">
-              <RippleButton variant="outline" onClick={() => setDetailOpen(false)}>
-                Tutup
-                <RippleButtonRipples />
-              </RippleButton>
-              <RippleButton onClick={saveDetail} disabled={savingDetail}>
                 {savingDetail ? "Menyimpan..." : "Simpan Verifikasi"}
                 <RippleButtonRipples />
               </RippleButton>
+              <div className={detailReg ? "grid grid-cols-2 gap-2" : "flex"}>
+                {detailReg && (
+                  <RippleButton
+                    variant="destructive"
+                    onClick={() => setConfirmDeleteRegId(detailReg.id)}
+                    className="min-h-[44px] w-full"
+                  >
+                    <Trash2 className="size-4" /> Hapus Data
+                    <RippleButtonRipples />
+                  </RippleButton>
+                )}
+                <RippleButton
+                  variant="outline"
+                  onClick={() => setDetailOpen(false)}
+                  className="min-h-[44px] w-full"
+                >
+                  Tutup
+                  <RippleButtonRipples />
+                </RippleButton>
+              </div>
             </div>
-          </DialogFooter>
+          ) : (
+            <DialogFooter className="mt-4 sm:justify-between">
+              {detailReg && (
+                <RippleButton
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setConfirmDeleteRegId(detailReg.id)}
+                >
+                  <Trash2 className="size-4" /> Hapus Data
+                  <RippleButtonRipples />
+                </RippleButton>
+              )}
+              <div className="flex gap-2">
+                <RippleButton variant="outline" onClick={() => setDetailOpen(false)}>
+                  Tutup
+                  <RippleButtonRipples />
+                </RippleButton>
+                <RippleButton onClick={saveDetail} disabled={savingDetail}>
+                  {savingDetail ? "Menyimpan..." : "Simpan Verifikasi"}
+                  <RippleButtonRipples />
+                </RippleButton>
+              </div>
+            </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1874,6 +1976,6 @@ export function AdminDashboardPage({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </SidebarProvider>
+    </>
   );
 }
