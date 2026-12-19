@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "mas-pendaftaran",
+  "name": "mas-xiii",
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-01",
   "assets": {
