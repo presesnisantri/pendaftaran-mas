@@ -78,6 +78,14 @@ adminRoutes.post("/bootstrap", async (c) => {
     return c.json({ ok: false, error: "Password minimal 8 karakter." }, 400);
   }
 
+  const sessionSecret = c.env.SESSION_SECRET;
+  if (!sessionSecret || sessionSecret.length < 32) {
+    return c.json(
+      { ok: false, error: "SESSION_SECRET belum dikonfigurasi atau kurang dari 32 karakter." },
+      503
+    );
+  }
+
   const passwordHash = await hashPassword(password);
   const inserted = await c.env.DB.prepare(
     "INSERT INTO admins (username, password_hash, nama) VALUES (?, ?, ?)"
@@ -87,7 +95,7 @@ adminRoutes.post("/bootstrap", async (c) => {
 
   const token = await createSessionToken(
     { sub: Number(inserted.meta.last_row_id), username, nama },
-    c.env.SESSION_SECRET
+    sessionSecret
   );
   const isHttps = new URL(c.req.url).protocol === "https:";
   setAdminSessionCookie(c, token, isHttps);
@@ -102,7 +110,7 @@ adminRoutes.post("/login", async (c) => {
   const password = typeof body?.password === "string" ? body.password : "";
 
   const ipKey = `ip:${ip}`;
-  const userKey = `user:${username || "unknown"}`;
+  const userKey = `ip_user:${ip}:${username || "unknown"}`;
 
   const [ipLimit, userLimit] = await Promise.all([
     checkRateLimit(c.env.DB, ipKey),
@@ -542,10 +550,8 @@ adminRoutes.get("/export", async (c) => {
   const binds: (string | number)[] = [];
 
   if (daerah) {
-    conditions.push(
-      "(UPPER(TRIM(a.asrama)) = ? OR UPPER(TRIM(a.asrama)) LIKE ? OR UPPER(TRIM(a.asrama)) LIKE ?)"
-    );
-    binds.push(daerah, `${daerah}-%`, `${daerah} %`);
+    conditions.push("p.daerah = ?");
+    binds.push(daerah);
   }
 
   let cabangFilterNama = "";

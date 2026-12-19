@@ -48,23 +48,28 @@ function doPost(e) {
 }
 
 function handleUpload(payload, props) {
-  var rootFolder = getOrCreateRootFolder(props);
   var daerahName = payload.daerahFolder ? sanitizeName(payload.daerahFolder) : '';
   var branchName = sanitizeName(payload.branchFolder || 'Umum');
   var regFolderName = sanitizeName(payload.regFolder || 'Peserta');
   var fileName = sanitizeName(payload.fileName || 'dokumen');
 
-  var parentFolder = daerahName ? getOrCreateSubFolder(rootFolder, daerahName) : rootFolder;
-  var branchFolder = getOrCreateSubFolder(parentFolder, branchName);
-  var regFolder = getOrCreateSubFolder(branchFolder, regFolderName);
-
   var bytes = Utilities.base64Decode(payload.base64);
   var blob = Utilities.newBlob(bytes, payload.mimeType || 'application/octet-stream', fileName);
-  var file = regFolder.createFile(blob);
 
-  // Membagikan file hanya ke pemilik link (ID acak Drive tidak dipublikasikan ke umum, hanya disimpan di D1)
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  var file;
+  try {
+    var rootFolder = getOrCreateRootFolder(props);
+    var parentFolder = daerahName ? getOrCreateSubFolder(rootFolder, daerahName) : rootFolder;
+    var branchFolder = getOrCreateSubFolder(parentFolder, branchName);
+    var regFolder = getOrCreateSubFolder(branchFolder, regFolderName);
+    file = regFolder.createFile(blob);
+  } finally {
+    lock.releaseLock();
+  }
 
+  // Biarkan file privat — akses hanya melalui proxy terautentikasi /api/admin/files/:fileId
   var fileId = file.getId();
   return jsonResponse({
     ok: true,
@@ -176,8 +181,11 @@ function getOrCreateRootFolder(props) {
 
 function getOrCreateSubFolder(parent, name) {
   var folders = parent.getFoldersByName(name);
-  if (folders.hasNext()) {
-    return folders.next();
+  while (folders.hasNext()) {
+    var folder = folders.next();
+    if (!folder.isTrashed()) {
+      return folder;
+    }
   }
   return parent.createFolder(name);
 }

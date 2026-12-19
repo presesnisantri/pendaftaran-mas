@@ -11,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "mas-pendaftaran-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3c633797-d79b-4ca5-9541-1823447d5bd2",
       "migrations_dir": "migrations"
     }
   ]

@@ -18,10 +18,9 @@ Status umum: **Belum siap langsung publish** — selesaikan **3 syarat wajib (Kr
 
 ## 1. KRITIS (Blocker Publish — Wajib Selesai Sebelum Go-Live)
 
-- [ ] **1. ID database D1 masih placeholder**
+- [x] **1. ID database D1 masih placeholder**
   - File: `wrangler.jsonc:14`
-  - Masalah: `"database_id": "00000000-0000-0000-0000-000000000000"`
-  - Tindakan: Buat database D1 produksi, ganti `database_id` dengan ID asli, lalu jalankan migrasi `0001`–`0005` (`npm run db:migrate:remote`).
+  - Status: Sudah dibuat (`mas-pendaftaran-db`, ID `3c633797-d79b-4ca5-9541-1823447d5bd2`), `wrangler.jsonc` diperbarui, dan migrasi `0001`–`0005` sudah diterapkan ke D1 remote (`d1_migrations` tersinkron).
 
 - [ ] **2. Redeploy Google Apps Script (sekalian setelah perbaiki bug #4)**
   - File: `docs/google-apps-script.gs:40-42, 78-118, 144-167`
@@ -41,64 +40,54 @@ Status umum: **Belum siap langsung publish** — selesaikan **3 syarat wajib (Kr
 
 ## 2. TINGGI (Bug Data & Risiko Keamanan)
 
-- [ ] **4. Bug folder & race condition di Google Apps Script**
-  - File: `docs/google-apps-script.gs:50-99, 177-183`
-  - Masalah:
-    - `handleUpload` tidak memakai `LockService.getScriptLock()`, sehingga upload bersamaan bisa membuat folder ganda atau bentrok dengan `cleanupEmptyFolders`.
-    - `getOrCreateSubFolder` tidak mengecek `!folder.isTrashed()`, sehingga pendaftar baru berisiko mengunggah file ke folder yang berada di Sampah (Trash).
-  - Solusi: Cek `!f.isTrashed()` di dalam loop `while (folders.hasNext())` dan pakai `LockService` pada pembuatan folder di `handleUpload`.
+- [x] **4. Bug folder & race condition di Google Apps Script**
+  - File: `docs/google-apps-script.gs`
+  - Status: Sudah diperbaiki — `handleUpload` memakai `LockService.getScriptLock()` (di sekitar pembuatan folder hingga `createFile`) dan `getOrCreateSubFolder` mengecek `!folder.isTrashed()`. *Jangan lupa redeploy versi baru (#2).*
 
-- [ ] **5. Preview Naskah PDF di Dashboard terblokir browser**
-  - File: `worker/lib/security.ts:13`, `src/pages/AdminDashboardPage.tsx:1434-1438`
-  - Masalah: `X-Frame-Options: DENY` diterapkan ke semua `/api/*`, memblokir `<iframe src="/api/admin/files/:id?mode=inline">`. File `.doc`/`.docx` juga memang tidak bisa dirender langsung di `<iframe>`.
-  - Solusi: Set `X-Frame-Options: SAMEORIGIN` khusus `/api/admin/files/:fileId` saat `mode=inline` dan bertipe PDF; untuk `.doc`/`.docx` tampilkan tombol "Unduh Naskah" saja.
+- [x] **5. Preview Naskah PDF di Dashboard terblokir browser**
+  - File: `worker/lib/security.ts`, `src/pages/AdminDashboardPage.tsx`
+  - Status: Sudah diperbaiki — `X-Frame-Options: SAMEORIGIN` khusus `/api/admin/files/:fileId` mode inline PDF; file non-PDF (`.doc`/`.docx`) menampilkan tombol "Unduh Naskah" saja tanpa `<iframe>`.
 
-- [ ] **6. Data pendaftaran "yatim" (0 anggota) di D1 saat batch anggota gagal**
-  - File: `worker/routes/public.ts:424-486`
-  - Masalah: `INSERT INTO pendaftaran` dilakukan terpisah sebelum `DB.batch(memberStatements)`. Blok `catch` hanya menghapus file Drive, tidak menghapus baris `pendaftaran`.
-  - Solusi: Simpan `pendaftaranId` di luar `try` dan jalankan `DELETE FROM pendaftaran WHERE id = ?` di `catch` bila sempat ter-insert.
+- [x] **6. Data pendaftaran "yatim" (0 anggota) di D1 saat batch anggota gagal**
+  - File: `worker/routes/public.ts`
+  - Status: Sudah diperbaiki — `pendaftaranId` disimpan di luar `try` dan baris `pendaftaran` ikut dihapus pada blok `catch` bila sempat ter-insert.
 
-- [ ] **7. Race condition batas kuota per daerah (`batas_daerah`)**
-  - File: `worker/routes/public.ts:226-243, 424-445`
-  - Masalah: `SELECT COUNT(*)` dicek sebelum upload ke Google Drive (yang bisa memakan beberapa detik), lalu `INSERT` dilakukan tanpa pengecekan ulang atomik.
-  - Solusi: Cek ulang kuota secara atomik saat `INSERT` (atau rollback jika setelah `INSERT` melebihi `batas_daerah`).
+- [x] **7. Race condition batas kuota per daerah (`batas_daerah`)**
+  - File: `worker/routes/public.ts`
+  - Status: Sudah diperbaiki — pengecekan ulang kuota dilakukan secara atomik menggunakan `INSERT INTO ... SELECT ... WHERE (SELECT COUNT(*) ...) < ?`. Jika `changes === 0`, file Drive di-rollback dan dikembalikan `409 Conflict`.
 
 - [ ] **8. Endpoint publik belum memiliki Rate Limit / proteksi bot**
   - File: `worker/routes/public.ts:179, 489`
   - Masalah: Rate limit baru ada di `/api/admin/login`. `POST /api/public/register` menerima upload multi-file besar tanpa rate limit atau Cloudflare Turnstile.
   - Solusi: Pasang Cloudflare WAF Rate Limiting Rule dan/atau Turnstile di endpoint pendaftaran.
 
-- [ ] **9. File KTS/KK di Google Drive masih diset `ANYONE_WITH_LINK` + `VIEW`**
-  - File: `docs/google-apps-script.gs:66`
-  - Masalah: Dokumen sensitif bisa dibuka siapa saja jika `fileId` bocor.
-  - Solusi: Karena dashboard admin sudah memakai proxy `/api/admin/files/:fileId`, izin publik ini bisa dihapus agar file privat.
+- [x] **9. File KTS/KK di Google Drive masih diset `ANYONE_WITH_LINK` + `VIEW`**
+  - File: `docs/google-apps-script.gs`
+  - Status: Sudah diperbaiki — `file.setSharing(...)` dihapus sehingga file baru tetap privat dan hanya diakses via proxy `/api/admin/files/:fileId`. *Perlu redeploy versi baru (#2).*
 
 ---
 
 ## 3. SEDANG (Akurasi, Performa, & Operasional)
 
-- [ ] **10. Bug filter Daerah pada Ekspor Excel**
-  - File: `worker/routes/admin.ts:544-549` vs `worker/lib/security.ts:113-121`
-  - Masalah: Filter hanya mencocokkan `UPPER(TRIM(a.asrama)) = ?`, `A-%`, atau `A %`. Format yang lolos validasi seperti `A01`, `A.1`, `A/1` tidak ikut ter-export.
-  - Solusi: Gunakan filter langsung pada kolom `p.daerah = ?`.
+- [x] **10. Bug filter Daerah pada Ekspor Excel**
+  - File: `worker/routes/admin.ts`
+  - Status: Sudah diperbaiki — filter memakai `p.daerah = ?`.
 
-- [ ] **11. Risiko DoS lockout akun admin lewat rate limit `user:${username}`**
-  - File: `worker/routes/admin.ts:104-138`
-  - Masalah: 5 percobaan salah mengunci `username` secara global selama 15 menit dari IP mana saja.
-  - Solusi: Kunci berdasarkan kombinasi `ip+username`, bukan `username` global.
+- [x] **11. Risiko DoS lockout akun admin lewat rate limit `user:${username}`**
+  - File: `worker/routes/admin.ts`
+  - Status: Sudah diperbaiki — kunci rate limit diubah menjadi kombinasi `ip_user:${ip}:${username}`.
 
-- [ ] **12. Urutan `/bootstrap` bisa mengunci setup jika `SESSION_SECRET` belum valid**
-  - File: `worker/routes/admin.ts:81-91`
-  - Masalah: `INSERT INTO admins` berjalan sebelum `createSessionToken(..., c.env.SESSION_SECRET)`. Jika secret kosong / `< 32` karakter, akun admin sudah tersimpan tapi setup gagal `500`, lalu percobaan berikutnya ditolak `403`.
-  - Solusi: Validasi `SESSION_SECRET` sebelum `INSERT INTO admins`.
+- [x] **12. Urutan `/bootstrap` bisa mengunci setup jika `SESSION_SECRET` belum valid**
+  - File: `worker/routes/admin.ts`
+  - Status: Sudah diperbaiki — validasi `SESSION_SECRET` (>= 32 karakter) dilakukan sebelum `INSERT INTO admins`.
 
 - [ ] **13. Link download di file Excel membutuhkan sesi login `/admin`**
   - File: `worker/routes/admin.ts:605-609`
   - Masalah: Link `${origin}/api/admin/files/${id}?mode=download` akan mengembalikan `401` jika diklik dari Excel desktop atau dikirim ke juri yang tidak login `/admin`.
 
-- [ ] **14. `Cache-Control: private, max-age=300` pada proxy berkas tertimpa `no-store`**
-  - File: `worker/routes/admin.ts:513` vs `worker/lib/security.ts:17-20`
-  - Masalah: Middleware selalu menimpa `Cache-Control` menjadi `no-store` di semua `/api/admin/*`, membuat thumbnail KTS/KK selalu diambil ulang dari Google Apps Script.
+- [x] **14. `Cache-Control: private, max-age=300` pada proxy berkas tertimpa `no-store`**
+  - File: `worker/lib/security.ts`
+  - Status: Sudah diperbaiki — middleware mempertahankan header `Cache-Control` khusus response sukses dari `/api/admin/files/*`.
 
 - [ ] **15. Daftar pendaftaran admin dibatasi `LIMIT 300` tanpa pagination**
   - File: `worker/routes/admin.ts:386`
@@ -110,8 +99,8 @@ Status umum: **Belum siap langsung publish** — selesaikan **3 syarat wajib (Kr
 - [ ] **17. Validasi `.docx` hanya mengecek magic bytes ZIP (`PK\x03\x04`)**
   - File: `worker/lib/security.ts:235-248`
 
-- [ ] **18. Belum menggunakan Git**
-  - Tindakan: Jalankan `git init` dan buat commit backup sebelum melakukan perubahan/deploy.
+- [x] **18. Belum menggunakan Git**
+  - Status: Sudah diinisialisasi (`git init` + commit backup awal `87beb73`).
 
 - [ ] **19. Catatan minor lainnya**
   - Upload file di `worker/routes/public.ts:383-422` masih sekuensial (bukan paralel).

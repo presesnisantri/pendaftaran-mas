@@ -377,6 +377,7 @@ publicRoutes.post("/register", async (c) => {
   const branchFolder = kategoriPilihan ? `${cabang.nama} - ${kategoriPilihan}` : cabang.nama;
   const regFolder = `${utama.nama} (${kodePendaftaran})`;
   const uploadedFileIds: string[] = [];
+  let pendaftaranId: number | null = null;
 
   try {
     const ktsResults: Array<{ fileId: string; driveUrl: string }> = [];
@@ -421,30 +422,75 @@ publicRoutes.post("/register", async (c) => {
       uploadedFileIds.push(naskahResult.fileId);
     }
 
-    const insertReg = await c.env.DB.prepare(
-      `INSERT INTO pendaftaran (
-        kode_pendaftaran, daerah, cabang_id, kategori_pilihan, nama_tim, nama_utama, asrama_utama, nis_utama,
-        kk_file_id, kk_drive_url, naskah_file_id, naskah_drive_url, naskah_nama_file
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(
-        kodePendaftaran,
-        daerah,
-        cabang.id,
-        kategoriPilihan,
-        namaTim || null,
-        utama.nama,
-        utama.asrama,
-        utama.nis,
-        kkResult?.fileId ?? null,
-        kkResult?.driveUrl ?? null,
-        naskahResult?.fileId ?? null,
-        naskahResult?.driveUrl ?? null,
-        naskahOriginalName || null
-      )
-      .run();
+    const insertReg =
+      cabang.batas_daerah > 0
+        ? await c.env.DB.prepare(
+            `INSERT INTO pendaftaran (
+              kode_pendaftaran, daerah, cabang_id, kategori_pilihan, nama_tim, nama_utama, asrama_utama, nis_utama,
+              kk_file_id, kk_drive_url, naskah_file_id, naskah_drive_url, naskah_nama_file
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE (
+              SELECT COUNT(*) FROM pendaftaran
+              WHERE daerah = ? AND cabang_id = ? AND kategori_pilihan = ?
+            ) < ?`
+          )
+            .bind(
+              kodePendaftaran,
+              daerah,
+              cabang.id,
+              kategoriPilihan,
+              namaTim || null,
+              utama.nama,
+              utama.asrama,
+              utama.nis,
+              kkResult?.fileId ?? null,
+              kkResult?.driveUrl ?? null,
+              naskahResult?.fileId ?? null,
+              naskahResult?.driveUrl ?? null,
+              naskahOriginalName || null,
+              daerah,
+              cabang.id,
+              kategoriPilihan,
+              cabang.batas_daerah
+            )
+            .run()
+        : await c.env.DB.prepare(
+            `INSERT INTO pendaftaran (
+              kode_pendaftaran, daerah, cabang_id, kategori_pilihan, nama_tim, nama_utama, asrama_utama, nis_utama,
+              kk_file_id, kk_drive_url, naskah_file_id, naskah_drive_url, naskah_nama_file
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              kodePendaftaran,
+              daerah,
+              cabang.id,
+              kategoriPilihan,
+              namaTim || null,
+              utama.nama,
+              utama.asrama,
+              utama.nis,
+              kkResult?.fileId ?? null,
+              kkResult?.driveUrl ?? null,
+              naskahResult?.fileId ?? null,
+              naskahResult?.driveUrl ?? null,
+              naskahOriginalName || null
+            )
+            .run();
 
-    const pendaftaranId = insertReg.meta.last_row_id;
+    if (insertReg.meta.changes === 0) {
+      await Promise.all(uploadedFileIds.map((id) => deleteFromGDrive(c.env, id)));
+      const label = kategoriPilihan ? `${cabang.nama} (${kategoriPilihan})` : cabang.nama;
+      return c.json(
+        {
+          ok: false,
+          error: `${label} sudah terdaftar untuk Daerah ${daerah}. Hubungi panitia jika perlu menghapus data sebelumnya.`,
+        },
+        409
+      );
+    }
+
+    pendaftaranId = Number(insertReg.meta.last_row_id);
 
     const memberStatements = anggotaList.map((member, idx) =>
       c.env.DB.prepare(
@@ -474,7 +520,13 @@ publicRoutes.post("/register", async (c) => {
       201
     );
   } catch (err) {
-    // Rollback file Drive jika gagal simpan D1 atau gagal upload sebagian
+    // Rollback baris pendaftaran dan file Drive jika gagal simpan D1 atau gagal upload sebagian
+    if (pendaftaranId !== null) {
+      await c.env.DB.prepare("DELETE FROM pendaftaran WHERE id = ?")
+        .bind(pendaftaranId)
+        .run()
+        .catch(() => {});
+    }
     await Promise.all(uploadedFileIds.map((id) => deleteFromGDrive(c.env, id)));
     return c.json(
       {

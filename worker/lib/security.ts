@@ -9,14 +9,23 @@ export const securityHeadersMiddleware: MiddlewareHandler<{
   Variables: Variables;
 }> = async (c, next) => {
   await next();
+  const isAdminFile = c.req.path.startsWith("/api/admin/files/");
+  const isInlinePdf =
+    isAdminFile &&
+    c.req.query("mode") !== "download" &&
+    (c.res.headers.get("Content-Type") || "").toLowerCase().startsWith("application/pdf");
+
   c.header("X-Content-Type-Options", "nosniff");
-  c.header("X-Frame-Options", "DENY");
+  c.header("X-Frame-Options", isInlinePdf ? "SAMEORIGIN" : "DENY");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
   if (c.req.path.startsWith("/api/admin")) {
-    c.header("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    c.header("Pragma", "no-cache");
+    const hasFileCacheHeader = isAdminFile && c.res.headers.has("Cache-Control");
+    if (!hasFileCacheHeader) {
+      c.header("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      c.header("Pragma", "no-cache");
+    }
   }
 };
 

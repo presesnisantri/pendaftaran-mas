@@ -1431,11 +1431,27 @@ export function AdminDashboardPage({
                           <Download className="size-3.5" /> Unduh Naskah
                         </a>
                       </div>
-                      <iframe
-                        title="Preview Naskah"
-                        src={adminFileUrl(detailReg.naskah_file_id, "inline")}
-                        className="mt-2 h-72 w-full rounded-lg border bg-muted"
-                      />
+                      {detailReg.naskah_nama_file?.toLowerCase().endsWith(".pdf") ? (
+                        <iframe
+                          title="Preview Naskah"
+                          src={adminFileUrl(detailReg.naskah_file_id, "inline")}
+                          className="mt-2 h-72 w-full rounded-lg border bg-muted"
+                        />
+                      ) : (
+                        <div className="mt-2 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/40 px-4 py-8 text-center">
+                          <FileText className="size-8 text-muted-foreground" />
+                          <p className="text-xs text-muted-foreground">
+                            Preview langsung hanya tersedia untuk file PDF. Silakan unduh naskah untuk membuka dokumen.
+                          </p>
+                          <a
+                            href={adminFileUrl(detailReg.naskah_file_id, "download")}
+                            download={detailReg.naskah_nama_file || undefined}
+                            className="inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-primary hover:bg-muted"
+                          >
+                            <Download className="size-3.5" /> Unduh Naskah
+                          </a>
+                        </div>
+                      )}
                     </div>
                   )}
                 </TabsContent>
