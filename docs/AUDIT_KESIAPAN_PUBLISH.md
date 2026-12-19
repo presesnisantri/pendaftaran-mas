@@ -27,14 +27,9 @@ Status umum: **Belum siap langsung publish** — selesaikan **3 syarat wajib (Kr
   - Masalah: `action: "download"` dan pembersihan folder kosong belum aktif di deployment live sampai dibuat versi baru (**Save → Deploy → Manage deployments → Edit → New version → Deploy**).
   - Pastikan `UPLOAD_SECRET` dan `ROOT_FOLDER_ID` sudah benar di *Script Properties*.
 
-- [ ] **3. Set Secret Produksi Cloudflare Worker**
+- [x] **3. Set Secret Produksi Cloudflare Worker**
   - File: `worker/types.ts:1-7`, `worker/lib/auth.ts:103`, `worker/routes/admin.ts:51-57`
-  - Masalah: Isi `.dev.vars` lokal tidak ikut naik saat `wrangler deploy`.
-  - Tindakan: Jalankan `npx wrangler secret put <NAMA_SECRET>` untuk:
-    - `SESSION_SECRET` (minimal 32 karakter acak)
-    - `GDRIVE_WEBHOOK_URL`
-    - `GDRIVE_SECRET`
-    - `ADMIN_SETUP_KEY` (minimal 12 karakter)
+  - Status: Sudah diunggah ke Worker `mas-pendaftaran` (`SESSION_SECRET`, `GDRIVE_WEBHOOK_URL`, `GDRIVE_SECRET`, `ADMIN_SETUP_KEY`).
 
 ---
 
