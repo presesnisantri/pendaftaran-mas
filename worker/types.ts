@@ -4,6 +4,8 @@ export interface Env {
   GDRIVE_WEBHOOK_URL: string;
   GDRIVE_SECRET: string;
   ADMIN_SETUP_KEY?: string;
+  SANTRI_API_URL?: string;
+  SANTRI_API_KEY?: string;
 }
 
 export interface AdminSession {

@@ -11,6 +11,7 @@ import {
   validateNaskahFile,
 } from "../lib/security";
 import { deleteFromGDrive, uploadToGDrive } from "../lib/gdrive";
+import { lookupSantriFromPesantren } from "../lib/santri";
 
 export const publicRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -176,6 +177,39 @@ publicRoutes.get("/config", async (c) => {
   });
 });
 
+publicRoutes.get("/santri/lookup", async (c) => {
+  const nis = cleanText(c.req.query("nis"), 25);
+  if (!isValidNis(nis)) {
+    return c.json(
+      { ok: false, error: "Format NIS tidak valid (4-25 karakter huruf/angka sesuai KTS)." },
+      400
+    );
+  }
+
+  const result = await lookupSantriFromPesantren(c.env, nis);
+  if (result.status === "not_configured") {
+    return c.json(
+      {
+        ok: false,
+        code: "not_configured",
+        error: "Layanan verifikasi KTS belum terhubung. Silakan pilih daerah secara manual.",
+      },
+      503
+    );
+  }
+  if (result.status === "not_found") {
+    return c.json(
+      { ok: false, error: "Data santri dengan NIS tersebut tidak ditemukan." },
+      404
+    );
+  }
+  if (result.status === "error") {
+    return c.json({ ok: false, error: result.message }, 502);
+  }
+
+  return c.json({ ok: true, santri: result.santri });
+});
+
 publicRoutes.post("/register", async (c) => {
   const settings = await getSettingsMap(c.env.DB);
   if (settings.pendaftaran_dibuka === "false") {
@@ -274,7 +308,13 @@ publicRoutes.post("/register", async (c) => {
     return c.json({ ok: false, error: "Nama tim/regu minimal 2 karakter jika diisi." }, 400);
   }
 
-  const anggotaList: Array<{ nama: string; asrama: string; nis: string; peran: string }> = [];
+  const anggotaList: Array<{
+    nama: string;
+    asrama: string;
+    nis: string;
+    peran: string;
+    ktsVerified: boolean;
+  }> = [];
   const nisSet = new Set<string>();
 
   for (let i = 0; i < rawAnggota.length; i++) {
@@ -327,11 +367,11 @@ publicRoutes.post("/register", async (c) => {
       return c.json({ ok: false, error: `NIS ${nis} duplikat di dalam tim yang sama.` }, 400);
     }
     nisSet.add(nis.toLowerCase());
-    anggotaList.push({ nama, asrama, nis, peran });
+    anggotaList.push({ nama, asrama, nis, peran, ktsVerified: item?.kts_verified === true });
   }
 
   // Validasi file secara ketat (magic bytes) sebelum upload ke Google Drive
-  let validatedKtsFiles: Awaited<ReturnType<typeof validateImageFile>>[] = [];
+  let validatedKtsFiles: Array<Awaited<ReturnType<typeof validateImageFile>> | null> = [];
   let validatedKk: Awaited<ReturnType<typeof validateImageFile>> | null = null;
   let validatedNaskah: Awaited<ReturnType<typeof validateNaskahFile>> | null = null;
   let naskahOriginalName = "";
@@ -340,6 +380,14 @@ publicRoutes.post("/register", async (c) => {
     for (let i = 0; i < anggotaList.length; i++) {
       const ktsEntry = formData.get(`kts_${i}`);
       if (!(ktsEntry instanceof File)) {
+        // Foto KTS hanya boleh dilewati jika NIS lolos verifikasi server-side ke API pesantren
+        if (anggotaList[i].ktsVerified) {
+          const check = await lookupSantriFromPesantren(c.env, anggotaList[i].nis);
+          if (check.status === "found") {
+            validatedKtsFiles.push(null);
+            continue;
+          }
+        }
         return c.json(
           { ok: false, error: `Foto KTS peserta ke-${i + 1} wajib diunggah.` },
           400
@@ -383,6 +431,10 @@ publicRoutes.post("/register", async (c) => {
     const ktsResults: Array<{ fileId: string; driveUrl: string }> = [];
     for (let i = 0; i < anggotaList.length; i++) {
       const file = validatedKtsFiles[i];
+      if (!file) {
+        ktsResults.push({ fileId: "", driveUrl: "" });
+        continue;
+      }
       const member = anggotaList[i];
       const uploaded = await uploadToGDrive(c.env, {
         buffer: file.buffer,

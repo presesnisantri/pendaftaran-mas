@@ -1394,44 +1394,54 @@ export function AdminDashboardPage({
                               </span>
                             </p>
                             <div className="mt-2 flex flex-wrap items-center gap-3">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewImage({
-                                    url: adminFileUrl(a.kts_file_id, "inline"),
-                                    title: `KTS ${a.nama}`,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                              >
-                                <Eye className="size-3.5" /> Lihat KTS
-                              </button>
-                              <a
-                                href={adminFileUrl(a.kts_file_id, "download")}
-                                download
-                                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                              >
-                                <Download className="size-3.5" /> Unduh KTS
-                              </a>
+                              {a.kts_file_id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewImage({
+                                        url: adminFileUrl(a.kts_file_id, "inline"),
+                                        title: `KTS ${a.nama}`,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                  >
+                                    <Eye className="size-3.5" /> Lihat KTS
+                                  </button>
+                                  <a
+                                    href={adminFileUrl(a.kts_file_id, "download")}
+                                    download
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                  >
+                                    <Download className="size-3.5" /> Unduh KTS
+                                  </a>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                  Terverifikasi via KTS
+                                </span>
+                              )}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewImage({
-                                url: adminFileUrl(a.kts_file_id, "inline"),
-                                title: `KTS ${a.nama}`,
-                              })
-                            }
-                            className="shrink-0 overflow-hidden rounded-md border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            aria-label={`Perbesar KTS ${a.nama}`}
-                          >
-                            <img
-                              src={adminFileUrl(a.kts_file_id, "inline")}
-                              alt={`KTS ${a.nama}`}
-                              className="h-24 w-36 object-cover transition-transform duration-150 hover:scale-105"
-                            />
-                          </button>
+                          {a.kts_file_id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  url: adminFileUrl(a.kts_file_id, "inline"),
+                                  title: `KTS ${a.nama}`,
+                                })
+                              }
+                              className="shrink-0 overflow-hidden rounded-md border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              aria-label={`Perbesar KTS ${a.nama}`}
+                            >
+                              <img
+                                src={adminFileUrl(a.kts_file_id, "inline")}
+                                alt={`KTS ${a.nama}`}
+                                className="h-24 w-36 object-cover transition-transform duration-150 hover:scale-105"
+                              />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>

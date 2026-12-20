@@ -130,6 +130,20 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+export interface SantriProfile {
+  nis: string;
+  nama: string;
+  daerah: string;
+  asrama: string;
+}
+
+export async function lookupSantriByNis(nis: string): Promise<SantriProfile> {
+  const res = await apiJson<{ ok: boolean; santri: SantriProfile }>(
+    `/api/public/santri/lookup?nis=${encodeURIComponent(nis.trim())}`
+  );
+  return res.santri;
+}
+
 export function adminFileUrl(
   fileId: string | null | undefined,
   mode: "inline" | "download" = "inline"

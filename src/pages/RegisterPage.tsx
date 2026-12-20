@@ -11,18 +11,23 @@ import {
   ImagePlus,
   Loader2,
   Plus,
+  QrCode,
+  Search,
   Trash2,
 } from "lucide-react";
 import {
   apiJson,
   DAERAH_LIST,
   isValidAsramaForDaerah,
+  lookupSantriByNis,
   type DaerahCode,
   type PublicCabang,
   type PublicConfig,
+  type SantriProfile,
 } from "@/lib/api";
 import { BrandLogoSvg } from "@/components/brand-logo";
 import { FloatingWaButton } from "@/components/floating-wa-button";
+import { QrScannerModal } from "@/components/qr-scanner-modal";
 import { compressImageFile } from "@/lib/image-compress";
 import {
   RippleButton,
@@ -41,6 +46,7 @@ interface MemberDraft {
   peran: string;
   ktsFile: File | null;
   ktsPreview: string;
+  ktsVerified?: boolean;
 }
 
 const GREEN_SCOPE_STYLE = {
@@ -63,7 +69,7 @@ const PUBLIC_GROUP_CARD =
 const PUBLIC_DIVIDER = "ml-4 h-[0.5px] bg-[#C6C6C8]/80 dark:bg-[#262626]";
 
 function emptyMember(): MemberDraft {
-  return { nama: "", asrama: "", nis: "", peran: "", ktsFile: null, ktsPreview: "" };
+  return { nama: "", asrama: "", nis: "", peran: "", ktsFile: null, ktsPreview: "", ktsVerified: false };
 }
 
 function formatFileSize(bytes: number): string {
@@ -253,6 +259,10 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
   const [copiedCode, setCopiedCode] = React.useState(false);
+  const [lookupNis, setLookupNis] = React.useState("");
+  const [lookupLoading, setLookupLoading] = React.useState(false);
+  const [lookupError, setLookupError] = React.useState("");
+  const [scannerOpen, setScannerOpen] = React.useState(false);
   const [successData, setSuccessData] = React.useState<{
     kode_pendaftaran: string;
     cetak_kartu_aktif: boolean;
@@ -352,11 +362,84 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   function handleResetDaerah() {
     setSelectedDaerah(null);
     setSubmitError("");
+    setLookupError("");
     setSuccessData(null);
     try {
       window.sessionStorage.removeItem("mas_selected_daerah");
     } catch {
       // ignore
+    }
+  }
+
+  function resolveDaerahFromSantri(santri: SantriProfile): DaerahCode | null {
+    const list =
+      config?.settings.daerah_list && config.settings.daerah_list.length > 0
+        ? config.settings.daerah_list
+        : [...DAERAH_LIST];
+
+    const direct = santri.daerah.trim().toLowerCase();
+    if (direct) {
+      const matched = list.find((d) => d.toLowerCase() === direct);
+      if (matched) return matched;
+    }
+
+    const asrama = santri.asrama.trim();
+    if (asrama) {
+      const matchedByAsrama = list.find((d) => isValidAsramaForDaerah(asrama, d));
+      if (matchedByAsrama) return matchedByAsrama;
+    }
+
+    return null;
+  }
+
+  async function handleLookupNis(rawNis: string) {
+    const cleaned = rawNis.trim();
+    if (!/^[A-Za-z0-9._-]{4,25}$/.test(cleaned)) {
+      setLookupError("Masukkan NIS yang valid (4-25 karakter huruf/angka sesuai KTS).");
+      return;
+    }
+
+    setLookupError("");
+    setLookupLoading(true);
+    try {
+      const santri = await lookupSantriByNis(cleaned);
+      const matchedDaerah = resolveDaerahFromSantri(santri);
+      if (!matchedDaerah) {
+        setLookupError(
+          "Data santri ditemukan, tetapi daerah asrama belum cocok dengan daftar aktif. Silakan pilih daerah secara manual."
+        );
+        return;
+      }
+
+      setSubmitError("");
+      setSuccessData(null);
+      setLookupNis("");
+      setMembers([
+        {
+          nama: santri.nama,
+          asrama: santri.asrama || `${matchedDaerah}-`,
+          nis: santri.nis,
+          peran: "",
+          ktsFile: null,
+          ktsPreview: "",
+          ktsVerified: true,
+        },
+      ]);
+      setSelectedDaerah(matchedDaerah);
+      try {
+        window.sessionStorage.setItem("mas_selected_daerah", matchedDaerah);
+      } catch {
+        // ignore
+      }
+      window.scrollTo({ top: 0, behavior: "auto" });
+    } catch (err) {
+      setLookupError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memeriksa NIS. Silakan pilih daerah secara manual."
+      );
+    } finally {
+      setLookupLoading(false);
     }
   }
 
@@ -482,6 +565,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         asrama: m.asrama.trim(),
         nis: m.nis.trim(),
         peran: m.peran.trim(),
+        kts_verified: Boolean(m.ktsVerified),
       }));
       fd.append("anggota", JSON.stringify(anggotaPayload));
 
@@ -909,6 +993,94 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                     </ul>
                   </div>
                 </nav>
+
+                {/* Opsi Cepat: Scan QR KTS atau Input NIS (Opsional) */}
+                <section aria-label="Isi Otomatis dengan KTS" className="space-y-3 pt-1">
+                  <div className="flex items-center gap-3 px-1">
+                    <div className="h-[0.5px] flex-1 bg-[#C6C6C8]/80 dark:bg-[#262626]" />
+                    <span className={`shrink-0 text-[12px] font-medium ${PUBLIC_MUTED_TEXT}`}>
+                      Atau isi otomatis dengan KTS (opsional)
+                    </span>
+                    <div className="h-[0.5px] flex-1 bg-[#C6C6C8]/80 dark:bg-[#262626]" />
+                  </div>
+
+                  <div className={`${PUBLIC_GROUP_CARD} space-y-3 p-4`}>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <label htmlFor="lookup_nis" className="sr-only">
+                          Cari berdasarkan NIS
+                        </label>
+                        <Input
+                          id="lookup_nis"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={25}
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          value={lookupNis}
+                          disabled={lookupLoading}
+                          onChange={(e) => {
+                            setLookupNis(e.target.value.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 25));
+                            if (lookupError) setLookupError("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleLookupNis(lookupNis);
+                            }
+                          }}
+                          placeholder="Masukkan NIS sesuai KTS"
+                          className="font-mono-code h-11 min-h-[44px] rounded-[10px] border-0 bg-[#F2F2F7] px-3.5 text-[15px] text-black placeholder:text-[#8E8E93] tabular-nums focus-visible:ring-2 focus-visible:ring-[#15803D] dark:bg-[#1F1F1F] dark:text-[#F5F5F5] dark:placeholder:text-[#71717A] dark:focus-visible:ring-[#22C55E]"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        disabled={lookupLoading || !lookupNis.trim()}
+                        onClick={() => void handleLookupNis(lookupNis)}
+                        className="h-11 min-h-[44px] shrink-0 gap-1.5 rounded-[10px] bg-[#15803D] px-4 text-[14px] font-semibold text-white hover:bg-[#166534] dark:bg-[#16A34A] dark:hover:bg-[#15803D]"
+                      >
+                        {lookupLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Search className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        <span>Cari</span>
+                      </Button>
+                    </div>
+
+                    <RippleButton
+                      type="button"
+                      disabled={lookupLoading}
+                      onClick={() => {
+                        setLookupError("");
+                        setScannerOpen(true);
+                      }}
+                      className="h-11 min-h-[44px] w-full rounded-[10px] bg-[#E3F1E8] text-[15px] font-semibold text-[#166534] hover:bg-[#d4eadb] active:scale-[0.99] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#193b28]"
+                    >
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                      <span>Scan QR KTS</span>
+                      <RippleButtonRipples />
+                    </RippleButton>
+
+                    <AnimatePresence mode="wait" initial={false}>
+                      {lookupError && (
+                        <motion.p
+                          key="lookup-error"
+                          role="alert"
+                          initial={{ opacity: 0, y: -3 }}
+                          animate={{ opacity: 1, y: 0, transition: ITEM_TRANSITION }}
+                          exit={{ opacity: 0, y: -2, transition: VIEW_EXIT }}
+                          className="flex items-start gap-1.5 px-0.5 text-[12px] font-medium text-[#FF3B30] dark:text-red-400"
+                        >
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{lookupError}</span>
+                        </motion.p>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </section>
               </motion.div>
             ) : !config.settings.pendaftaran_dibuka ? (
               <motion.div
@@ -1249,7 +1421,13 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                                   className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
                                 >
                                   Foto Kartu Tanda Santri (KTS){" "}
-                                  <span className="text-[#FF3B30]">*</span>
+                                  {member.ktsVerified ? (
+                                    <span className="font-normal text-[#15803D] dark:text-[#4ADE80]">
+                                      (opsional · terverifikasi KTS)
+                                    </span>
+                                  ) : (
+                                    <span className="text-[#FF3B30]">*</span>
+                                  )}
                                 </label>
 
                                 <label
@@ -1289,13 +1467,21 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                                         className="flex flex-col items-center gap-1"
                                       >
                                         <div className="flex items-center gap-2 text-[#15803D] dark:text-[#4ADE80]">
-                                          <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                                          {member.ktsVerified ? (
+                                            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                                          ) : (
+                                            <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                                          )}
                                           <span className="text-[16px] font-semibold">
-                                            Pilih foto KTS
+                                            {member.ktsVerified
+                                              ? "Terverifikasi via KTS"
+                                              : "Pilih foto KTS"}
                                           </span>
                                         </div>
                                         <span className={`text-[12px] ${PUBLIC_MUTED_TEXT}`}>
-                                          JPG, PNG, atau WebP
+                                          {member.ktsVerified
+                                            ? "Foto KTS bersifat opsional · Ketuk jika ingin unggah"
+                                            : "JPG, PNG, atau WebP"}
                                         </span>
                                       </motion.div>
                                     )}
@@ -1303,7 +1489,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                                   <input
                                     id={`kts_${idx}`}
                                     type="file"
-                                    required={!member.ktsFile}
+                                    required={!member.ktsFile && !member.ktsVerified}
                                     accept="image/jpeg,image/png,image/webp"
                                     onChange={(e) => handleKtsChange(idx, e.target.files?.[0] ?? null)}
                                     className="sr-only"
@@ -1553,6 +1739,16 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
           contacts={config.settings.wa_contacts}
           defaultPesan={config.settings.wa_pesan}
           aboveStickyBar={Boolean(selectedDaerah) && !successData}
+        />
+
+        <QrScannerModal
+          open={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          onDetected={(nis) => {
+            setScannerOpen(false);
+            setLookupNis(nis);
+            void handleLookupNis(nis);
+          }}
         />
       </div>
     </MotionConfig>
