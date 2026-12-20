@@ -49,12 +49,17 @@ export interface PublicConfig {
     judul_acara: string;
     pendaftaran_dibuka: boolean;
     cetak_kartu_aktif: boolean;
+    kts_lookup_aktif: boolean;
     wa_aktif: boolean;
     wa_nomor: string;
     wa_label: string;
     wa_pesan: string;
     wa_contacts: WaContact[];
     daerah_list?: string[];
+    widget_countdown_aktif?: boolean;
+    widget_countdown_target?: string;
+    widget_pengumuman_aktif?: boolean;
+    widget_pengumuman_teks?: string;
   };
   cabang: PublicCabang[];
 }

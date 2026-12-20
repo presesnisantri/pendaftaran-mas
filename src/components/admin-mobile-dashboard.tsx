@@ -39,6 +39,18 @@ import {
 import { SlidingNumber } from "@/components/animate-ui/primitives/texts/sliding-number";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AddDaerahRow,
+  AnnouncementTextarea,
+  AnnouncementWidget,
+  CountdownWidget,
+  DraftInput,
+  DraftTextarea,
+  ProgressRing,
+  computeAsramaQuotaMap,
+  type DaerahCabangCountItem,
+  type DaerahCountItem,
+} from "@/components/dashboard-widgets";
 
 const ENTER_EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -61,6 +73,8 @@ export interface AdminMobileDashboardProps {
     total_pendaftaran: number;
     total_peserta: number;
     status_counts: Array<{ status: string; total: number }>;
+    per_daerah?: DaerahCountItem[];
+    per_daerah_cabang?: DaerahCabangCountItem[];
   };
   cabangList: AdminCabang[];
   regList: PendaftaranRow[];
@@ -87,6 +101,8 @@ export interface AdminMobileDashboardProps {
   setPendaftaranDibuka: (val: boolean) => void;
   cetakKartuAktif: boolean;
   setCetakKartuAktif: (val: boolean) => void;
+  ktsLookupAktif: boolean;
+  setKtsLookupAktif: (val: boolean) => void;
   waAktif: boolean;
   setWaAktif: (val: boolean) => void;
   waContacts: WaContact[];
@@ -99,6 +115,24 @@ export interface AdminMobileDashboardProps {
   setNewDaerah: (val: string) => void;
   savingSettings: boolean;
   saveSettings: (e: React.FormEvent) => void;
+  widgetCountdownAktif: boolean;
+  setWidgetCountdownAktif: (val: boolean) => void;
+  widgetCountdownTarget: string;
+  setWidgetCountdownTarget: (val: string) => void;
+  widgetPengumumanAktif: boolean;
+  setWidgetPengumumanAktif: (val: boolean) => void;
+  widgetPengumumanTeks: string;
+  setWidgetPengumumanTeks: (val: string) => void;
+  onAnnouncementDraftChange?: (val: string) => void;
+  onJudulDraftChange?: (val: string) => void;
+  onWaPesanDraftChange?: (val: string) => void;
+  onDaerahDraftChange?: (idx: number, val: string) => void;
+  onWaContactDraftChange?: (
+    idx: number,
+    field: "label" | "nomor" | "pesan",
+    val: string
+  ) => void;
+  onAddDaerah?: (code: string) => boolean;
   toastMsg: string;
   notify: (msg: string) => void;
   onLogout: () => void;
@@ -160,6 +194,8 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     setPendaftaranDibuka,
     cetakKartuAktif,
     setCetakKartuAktif,
+    ktsLookupAktif,
+    setKtsLookupAktif,
     waAktif,
     setWaAktif,
     waContacts,
@@ -172,6 +208,20 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     setNewDaerah,
     savingSettings,
     saveSettings,
+    widgetCountdownAktif,
+    setWidgetCountdownAktif,
+    widgetCountdownTarget,
+    setWidgetCountdownTarget,
+    widgetPengumumanAktif,
+    setWidgetPengumumanAktif,
+    widgetPengumumanTeks,
+    setWidgetPengumumanTeks,
+    onAnnouncementDraftChange,
+    onJudulDraftChange,
+    onWaPesanDraftChange,
+    onDaerahDraftChange,
+    onWaContactDraftChange,
+    onAddDaerah,
     toastMsg,
     notify,
     onLogout,
@@ -186,15 +236,33 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
   const selectedAsrama = filterDaerah || "ALL";
   const [menuOpen, setMenuOpen] = React.useState(false);
 
-  // Per-asrama counts from unfiltered snapshot (falls back to regList)
+  // Per-asrama counts: prefer accurate server aggregation, fall back to client snapshot
   const asramaCounts = React.useMemo(() => {
-    const source = allRegSnapshot.length > 0 ? allRegSnapshot : regList;
     const map: Record<string, number> = {};
+    if (stats.per_daerah && stats.per_daerah.length > 0) {
+      const serverMap = new Map<string, number>();
+      for (const row of stats.per_daerah) {
+        const key = row.daerah.trim().toUpperCase();
+        serverMap.set(key, (serverMap.get(key) ?? 0) + (row.total_pendaftaran || 0));
+      }
+      for (const d of daerahList) {
+        map[d] = serverMap.get(d.trim().toUpperCase()) ?? 0;
+      }
+      return map;
+    }
+    const source = allRegSnapshot.length > 0 ? allRegSnapshot : regList;
     for (const d of daerahList) {
       map[d] = source.filter((r) => matchesDaerah(r, d)).length;
     }
     return map;
-  }, [allRegSnapshot, regList, daerahList]);
+  }, [stats.per_daerah, allRegSnapshot, regList, daerahList]);
+
+  // Per-asrama quota progress (0-100%)
+  const asramaProgress = React.useMemo(
+    () =>
+      computeAsramaQuotaMap(cabangList, stats.per_daerah_cabang ?? []),
+    [cabangList, stats.per_daerah_cabang]
+  );
 
   // Filtered registrations for the selected Asrama
   const visibleRegs = React.useMemo(() => {
@@ -267,11 +335,23 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                 MAS Ke XIII — Pilih Asrama
               </h1>
               <p className="mt-1 text-sm text-muted-foreground text-pretty">
-                Pilih asrama untuk memantau pendaftaran santri dan verifikasi berkas lomba.
+                Pantau pendaftaran dan verifikasi berkas
               </p>
             </motion.header>
 
             <main className="flex flex-1 flex-col gap-3">
+              {/* Widgets: Pengumuman & Hitung Mundur (auto-hide when disabled/empty) */}
+              <AnnouncementWidget
+                enabled={widgetPengumumanAktif}
+                text={widgetPengumumanTeks}
+                className="p-3.5"
+              />
+              <CountdownWidget
+                enabled={widgetCountdownAktif}
+                target={widgetCountdownTarget}
+                className="p-4"
+              />
+
               {/* Featured Full-width "Semua Asrama" Card */}
               <motion.button
                 type="button"
@@ -316,23 +396,29 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                     }}
                     whileTap={{ scale: 0.97 }}
                     onClick={() => handleSelectAsrama(code)}
-                    className="flex h-full flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:border-primary"
+                    className="flex h-full items-center justify-between gap-2 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:border-primary"
                   >
-                    <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
                       <span className="truncate text-base font-semibold text-card-foreground">
                         {formatAsramaTitle(code)}
                       </span>
-                      <ChevronRight
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-foreground">
+                          {asramaCounts[code] ?? 0}
+                        </span>
+                        <span className="text-xs text-muted-foreground">Peserta</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-code inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-foreground">
-                        {asramaCounts[code] ?? 0}
-                      </span>
-                      <span className="text-xs text-muted-foreground">Peserta</span>
-                    </div>
+                    <ProgressRing
+                      value={
+                        asramaProgress.totalQuota > 0
+                          ? (asramaProgress.pctByDaerah.get(
+                              code.trim().toUpperCase()
+                            ) ?? 0)
+                          : 0
+                      }
+                      size={44}
+                    />
                   </motion.button>
                 ))}
               </section>
@@ -385,7 +471,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                       <span className="text-[11px] font-semibold leading-tight text-muted-foreground">
                         Pendaftaran
                       </span>
-                      <div className="font-mono-code text-xl font-bold tabular-nums tracking-tight">
+                      <div className="text-xl font-bold tabular-nums tracking-tight">
                         <SlidingNumber number={kpiPendaftaran} thousandSeparator="." />
                       </div>
                     </article>
@@ -394,7 +480,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                       <span className="text-[11px] font-semibold leading-tight text-muted-foreground">
                         Total Santri
                       </span>
-                      <div className="font-mono-code text-xl font-bold tabular-nums tracking-tight">
+                      <div className="text-xl font-bold tabular-nums tracking-tight">
                         <SlidingNumber number={kpiSantri} thousandSeparator="." />
                       </div>
                     </article>
@@ -403,7 +489,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                       <span className="text-[11px] font-semibold leading-tight text-emerald-700 dark:text-emerald-400">
                         Terverifikasi
                       </span>
-                      <div className="font-mono-code text-xl font-bold tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
+                      <div className="text-xl font-bold tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
                         <SlidingNumber number={kpiVerified} thousandSeparator="." />
                       </div>
                     </article>
@@ -487,7 +573,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                         >
                           <header className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex flex-col gap-0.5">
-                              <span className="font-mono-code text-xs font-medium text-muted-foreground">
+                              <span className="text-xs font-medium text-muted-foreground tabular-nums">
                                 {row.kode_pendaftaran}
                               </span>
                               <h2 className="truncate text-base font-semibold leading-snug">
@@ -523,7 +609,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                             </div>
                             <p className="text-xs text-muted-foreground">
                               {row.asrama_utama} • NIS{" "}
-                              <span className="font-mono-code font-medium text-foreground">
+                              <span className="font-medium text-foreground tabular-nums">
                                 {row.nis_utama}
                               </span>
                             </p>
@@ -699,12 +785,13 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                           >
                             Judul Acara
                           </label>
-                          <Input
+                          <DraftInput
                             id="m_judul_acara"
                             type="text"
                             required
                             value={judulAcara}
-                            onChange={(e) => setJudulAcara(e.target.value)}
+                            onDraftChange={onJudulDraftChange}
+                            onCommit={setJudulAcara}
                             className="mt-1.5 min-h-[44px]"
                           />
                         </div>
@@ -731,22 +818,34 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                           />
                         </div>
 
+                        <div className="flex min-h-[44px] items-center justify-between gap-4">
+                          <label htmlFor="m_sw_kts_lookup" className="text-sm font-medium">
+                            Isi Otomatis KTS (QR / NIS)
+                          </label>
+                          <Switch
+                            id="m_sw_kts_lookup"
+                            checked={ktsLookupAktif}
+                            onCheckedChange={setKtsLookupAktif}
+                          />
+                        </div>
+
                         <div className="space-y-3 border-t pt-3">
                           <h3 className="text-xs font-semibold">Daftar Asrama</h3>
                           <div className="grid grid-cols-1 gap-2">
                             {daerahList.map((item, idx) => (
                               <div key={idx} className="flex items-center gap-1.5">
-                                <Input
+                                <DraftInput
                                   type="text"
                                   maxLength={20}
                                   value={item}
                                   aria-label={`Kode asrama ke-${idx + 1}`}
-                                  onChange={(e) => {
-                                    const val = e.target.value.toUpperCase();
+                                  transform={(v) => v.toUpperCase()}
+                                  onDraftChange={(val) => onDaerahDraftChange?.(idx, val)}
+                                  onCommit={(val) =>
                                     setDaerahList((prev) =>
                                       prev.map((d, i) => (i === idx ? val : d))
-                                    );
-                                  }}
+                                    )
+                                  }
                                   className="min-h-[44px] flex-1 font-medium uppercase"
                                 />
                                 <Button
@@ -769,39 +868,25 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                           </div>
 
                           <div className="flex items-center gap-2 pt-1">
-                            <Input
-                              type="text"
-                              maxLength={20}
-                              value={newDaerah}
+                            <AddDaerahRow
+                              disabled={daerahList.length >= 40}
                               placeholder="Tambah asrama (misal: H)"
-                              aria-label="Tambah asrama baru"
-                              onChange={(e) => setNewDaerah(e.target.value.toUpperCase())}
-                              className="min-h-[44px] flex-1 uppercase"
-                            />
-                            <Button
-                              type="button"
-                              variant="outline"
-                              disabled={daerahList.length >= 40 || !newDaerah.trim()}
-                              className="min-h-[44px] shrink-0"
-                              onClick={() => {
-                                const code = newDaerah
-                                  .trim()
-                                  .replace(/\s+/g, " ")
-                                  .toUpperCase();
-                                if (!code) return;
+                              inputClassName="min-h-[44px] flex-1 uppercase"
+                              buttonClassName="min-h-[44px] shrink-0"
+                              buttonSize="default"
+                              iconClassName="mr-1 size-4"
+                              onAdd={(code) => {
+                                if (onAddDaerah) return onAddDaerah(code);
                                 if (
                                   daerahList.some((d) => d.trim().toUpperCase() === code)
                                 ) {
                                   notify(`Asrama "${code}" sudah ada.`);
-                                  return;
+                                  return false;
                                 }
                                 setDaerahList((prev) => [...prev, code]);
-                                setNewDaerah("");
+                                return true;
                               }}
-                            >
-                              <Plus className="mr-1 size-4" />
-                              Tambah
-                            </Button>
+                            />
                           </div>
                         </div>
                       </article>
@@ -854,18 +939,19 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                                 >
                                   Label Narahubung
                                 </label>
-                                <Input
+                                <DraftInput
                                   id={`m_wa_label_${idx}`}
                                   type="text"
                                   maxLength={40}
                                   placeholder="Misal: Admin Putra"
                                   value={contact.label}
-                                  onChange={(e) =>
+                                  onDraftChange={(val) =>
+                                    onWaContactDraftChange?.(idx, "label", val)
+                                  }
+                                  onCommit={(val) =>
                                     setWaContacts((prev) =>
                                       prev.map((item, i) =>
-                                        i === idx
-                                          ? { ...item, label: e.target.value }
-                                          : item
+                                        i === idx ? { ...item, label: val } : item
                                       )
                                     )
                                   }
@@ -880,22 +966,23 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                                 >
                                   Nomor WhatsApp
                                 </label>
-                                <Input
+                                <DraftInput
                                   id={`m_wa_nomor_${idx}`}
                                   type="tel"
                                   inputMode="numeric"
                                   placeholder="Contoh: 081234567890"
                                   value={contact.nomor}
-                                  onChange={(e) =>
+                                  onDraftChange={(val) =>
+                                    onWaContactDraftChange?.(idx, "nomor", val)
+                                  }
+                                  onCommit={(val) =>
                                     setWaContacts((prev) =>
                                       prev.map((item, i) =>
-                                        i === idx
-                                          ? { ...item, nomor: e.target.value }
-                                          : item
+                                        i === idx ? { ...item, nomor: val } : item
                                       )
                                     )
                                   }
-                                  className="font-mono-code mt-1 min-h-[44px]"
+                                  className="mt-1 min-h-[44px] tabular-nums"
                                 />
                               </div>
 
@@ -906,18 +993,19 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                                 >
                                   Pesan Khusus (Opsional)
                                 </label>
-                                <Input
+                                <DraftInput
                                   id={`m_wa_pesan_${idx}`}
                                   type="text"
                                   maxLength={300}
                                   placeholder="Kosongkan untuk pesan default"
                                   value={contact.pesan || ""}
-                                  onChange={(e) =>
+                                  onDraftChange={(val) =>
+                                    onWaContactDraftChange?.(idx, "pesan", val)
+                                  }
+                                  onCommit={(val) =>
                                     setWaContacts((prev) =>
                                       prev.map((item, i) =>
-                                        i === idx
-                                          ? { ...item, pesan: e.target.value }
-                                          : item
+                                        i === idx ? { ...item, pesan: val } : item
                                       )
                                     )
                                   }
@@ -955,13 +1043,86 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                           >
                             Pesan Otomatis Default (Opsional)
                           </label>
-                          <textarea
+                          <DraftTextarea
                             id="m_wa_pesan_default"
                             rows={3}
                             maxLength={300}
                             value={waPesan}
-                            onChange={(e) => setWaPesan(e.target.value)}
-                            className="mt-1.5 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            onDraftChange={onWaPesanDraftChange}
+                            onCommit={setWaPesan}
+                          />
+                        </div>
+                      </article>
+
+                      {/* Widget Pengumuman Singkat */}
+                      <article className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs">
+                        <div className="flex min-h-[44px] items-center justify-between gap-4">
+                          <div>
+                            <label
+                              htmlFor="m_sw_widget_pengumuman"
+                              className="text-sm font-semibold"
+                            >
+                              Widget Pengumuman Singkat
+                            </label>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Tampil di Beranda, mobile &amp; form publik.
+                            </p>
+                          </div>
+                          <Switch
+                            id="m_sw_widget_pengumuman"
+                            checked={widgetPengumumanAktif}
+                            onCheckedChange={setWidgetPengumumanAktif}
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="m_widget_pengumuman_teks"
+                            className="block text-xs font-medium text-muted-foreground"
+                          >
+                            Isi Pengumuman
+                          </label>
+                          <AnnouncementTextarea
+                            id="m_widget_pengumuman_teks"
+                            value={widgetPengumumanTeks}
+                            onChange={setWidgetPengumumanTeks}
+                            onDraftChange={onAnnouncementDraftChange}
+                          />
+                        </div>
+                      </article>
+
+                      {/* Widget Hitung Mundur Penutupan */}
+                      <article className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs">
+                        <div className="flex min-h-[44px] items-center justify-between gap-4">
+                          <div>
+                            <label
+                              htmlFor="m_sw_widget_countdown"
+                              className="text-sm font-semibold"
+                            >
+                              Widget Hitung Mundur
+                            </label>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Sisa waktu di Beranda, mobile &amp; form publik.
+                            </p>
+                          </div>
+                          <Switch
+                            id="m_sw_widget_countdown"
+                            checked={widgetCountdownAktif}
+                            onCheckedChange={setWidgetCountdownAktif}
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="m_widget_countdown_target"
+                            className="block text-xs font-medium text-muted-foreground"
+                          >
+                            Tanggal &amp; Jam Batas Penutupan
+                          </label>
+                          <Input
+                            id="m_widget_countdown_target"
+                            type="datetime-local"
+                            value={widgetCountdownTarget}
+                            onChange={(e) => setWidgetCountdownTarget(e.target.value)}
+                            className="mt-1.5 min-h-[44px]"
                           />
                         </div>
                       </article>
@@ -1070,7 +1231,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                     <Users className="size-4" aria-hidden="true" />
                     <span>Peserta &amp; Berkas</span>
                   </span>
-                  <span className="font-mono-code inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-primary px-2 text-xs text-primary-foreground tabular-nums">
+                  <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-primary px-2 text-xs text-primary-foreground tabular-nums">
                     {stats.total_pendaftaran}
                   </span>
                 </button>
@@ -1097,7 +1258,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                     />
                     <span>Cabang Lomba</span>
                   </span>
-                  <span className="font-mono-code inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border bg-muted px-2 text-xs text-foreground tabular-nums">
+                  <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border bg-muted px-2 text-xs text-foreground tabular-nums">
                     {cabangList.length}
                   </span>
                 </button>

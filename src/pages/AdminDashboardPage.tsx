@@ -7,6 +7,7 @@ import {
   Eye,
   FileText,
   FolderKanban,
+  Home,
   Loader2,
   LogOut,
   Plus,
@@ -83,14 +84,27 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AdminMobileDashboard } from "@/components/admin-mobile-dashboard";
+import {
+  AddDaerahRow,
+  AnnouncementTextarea,
+  AnnouncementWidget,
+  AsramaCountWidget,
+  CountdownWidget,
+  DraftInput,
+  DraftTextarea,
+  type DaerahCabangCountItem,
+  type DaerahCountItem,
+} from "@/components/dashboard-widgets";
 
 interface StatsData {
   total_pendaftaran: number;
   total_peserta: number;
   status_counts: Array<{ status: string; total: number }>;
+  per_daerah?: DaerahCountItem[];
+  per_daerah_cabang?: DaerahCabangCountItem[];
 }
 
-type AdminSection = "peserta" | "cabang" | "pengaturan";
+type AdminSection = "beranda" | "peserta" | "cabang" | "pengaturan";
 
 const STATUS_BADGE: Record<string, string> = {
   terdaftar:
@@ -102,6 +116,10 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = {
+  beranda: {
+    title: "Beranda",
+    subtitle: "Ringkasan pendaftaran, pengumuman, dan hitung mundur penutupan.",
+  },
   peserta: {
     title: "Peserta & Berkas",
     subtitle: "Verifikasi data santri, foto KTS, KK, dan naskah lomba.",
@@ -126,7 +144,7 @@ export function AdminDashboardPage({
   onNavigate: (path: string) => void;
 }) {
   const isMobile = useIsMobile();
-  const [activeSection, setActiveSection] = React.useState<AdminSection>("peserta");
+  const [activeSection, setActiveSection] = React.useState<AdminSection>("beranda");
 
   const [stats, setStats] = React.useState<StatsData>({
     total_pendaftaran: 0,
@@ -143,6 +161,28 @@ export function AdminDashboardPage({
   const [filterCabang, setFilterCabang] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  const hasLoadedOnceRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const filtersRef = React.useRef({
+    daerah: filterDaerah,
+    cabang: filterCabang,
+    status: filterStatus,
+    q: debouncedSearch,
+  });
+  filtersRef.current = {
+    daerah: filterDaerah,
+    cabang: filterCabang,
+    status: filterStatus,
+    q: debouncedSearch,
+  };
 
   // Detail & Media Dialog
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -173,6 +213,7 @@ export function AdminDashboardPage({
   const [judulAcara, setJudulAcara] = React.useState("Musabaqah Akhirus Sanah (MAS)");
   const [pendaftaranDibuka, setPendaftaranDibuka] = React.useState(true);
   const [cetakKartuAktif, setCetakKartuAktif] = React.useState(false);
+  const [ktsLookupAktif, setKtsLookupAktif] = React.useState(false);
   const [waAktif, setWaAktif] = React.useState(false);
   const [waContacts, setWaContacts] = React.useState<WaContact[]>([
     { label: "Narahubung", nomor: "", pesan: "" },
@@ -182,6 +223,53 @@ export function AdminDashboardPage({
   );
   const [daerahList, setDaerahList] = React.useState<string[]>([...DAERAH_LIST]);
   const [newDaerah, setNewDaerah] = React.useState("");
+  const [widgetCountdownAktif, setWidgetCountdownAktif] = React.useState(false);
+  const [widgetCountdownTarget, setWidgetCountdownTarget] = React.useState("");
+  const [widgetPengumumanAktif, setWidgetPengumumanAktif] = React.useState(false);
+  const [widgetPengumumanTeks, setWidgetPengumumanTeks] = React.useState("");
+  const widgetPengumumanTeksRef = React.useRef("");
+  const judulAcaraRef = React.useRef(judulAcara);
+  const waPesanRef = React.useRef(waPesan);
+  const daerahListRef = React.useRef<string[]>(daerahList);
+  const waContactsRef = React.useRef<WaContact[]>(waContacts);
+  daerahListRef.current = daerahList;
+  waContactsRef.current = waContacts;
+  const handlePengumumanDraftChange = React.useCallback((val: string) => {
+    widgetPengumumanTeksRef.current = val;
+  }, []);
+  const handleJudulDraftChange = React.useCallback((val: string) => {
+    judulAcaraRef.current = val;
+  }, []);
+  const handleWaPesanDraftChange = React.useCallback((val: string) => {
+    waPesanRef.current = val;
+  }, []);
+  const handleDaerahDraftChange = React.useCallback((idx: number, val: string) => {
+    const next = daerahListRef.current.slice();
+    next[idx] = val;
+    daerahListRef.current = next;
+  }, []);
+  const handleWaContactDraftChange = React.useCallback(
+    (idx: number, field: "label" | "nomor" | "pesan", val: string) => {
+      const next = waContactsRef.current.slice();
+      if (!next[idx]) return;
+      next[idx] = { ...next[idx], [field]: val };
+      waContactsRef.current = next;
+    },
+    []
+  );
+  const handleAddDaerah = React.useCallback((code: string) => {
+    const current = daerahListRef.current;
+    if (current.length >= 40) return false;
+    if (current.some((d) => d.trim().toUpperCase() === code)) {
+      setToastMsg(`Asrama "${code}" sudah ada.`);
+      setTimeout(() => setToastMsg(""), 3500);
+      return false;
+    }
+    const next = [...current, code];
+    daerahListRef.current = next;
+    setDaerahList(next);
+    return true;
+  }, []);
   const [savingSettings, setSavingSettings] = React.useState(false);
   const [toastMsg, setToastMsg] = React.useState("");
   const [confirmDeleteRegId, setConfirmDeleteRegId] = React.useState<number | null>(null);
@@ -238,14 +326,35 @@ export function AdminDashboardPage({
     }
   }
 
+  const fetchPendaftaran = React.useCallback(
+    async (daerah: string, cabang: string, status: string, q: string) => {
+      setLoading(true);
+      try {
+        const reg = await apiJson<{ ok: boolean; pendaftaran: PendaftaranRow[] }>(
+          `/api/admin/pendaftaran?daerah=${encodeURIComponent(daerah)}&cabang_id=${encodeURIComponent(cabang)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`
+        );
+        setRegList(reg.pendaftaran);
+        if (!daerah && !cabang && !status && !q) {
+          setAllRegSnapshot(reg.pendaftaran);
+        }
+      } catch (err) {
+        notify(err instanceof Error ? err.message : "Gagal memuat data.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
   const loadAll = React.useCallback(async () => {
     setLoading(true);
+    const { daerah, cabang, status, q } = filtersRef.current;
     try {
       const [st, cb, reg, stg] = await Promise.all([
         apiJson<{ ok: boolean; stats: StatsData }>("/api/admin/stats"),
         apiJson<{ ok: boolean; cabang: AdminCabang[] }>("/api/admin/cabang"),
         apiJson<{ ok: boolean; pendaftaran: PendaftaranRow[] }>(
-          `/api/admin/pendaftaran?daerah=${encodeURIComponent(filterDaerah)}&cabang_id=${encodeURIComponent(filterCabang)}&status=${encodeURIComponent(filterStatus)}&q=${encodeURIComponent(searchQuery)}`
+          `/api/admin/pendaftaran?daerah=${encodeURIComponent(daerah)}&cabang_id=${encodeURIComponent(cabang)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`
         ),
         apiJson<{
           ok: boolean;
@@ -253,24 +362,31 @@ export function AdminDashboardPage({
             judul_acara: string;
             pendaftaran_dibuka: boolean;
             cetak_kartu_aktif: boolean;
+            kts_lookup_aktif?: boolean;
             wa_aktif: boolean;
             wa_nomor: string;
             wa_label: string;
             wa_pesan: string;
             wa_contacts?: WaContact[];
             daerah_list?: string[];
+            widget_countdown_aktif?: boolean;
+            widget_countdown_target?: string;
+            widget_pengumuman_aktif?: boolean;
+            widget_pengumuman_teks?: string;
           };
         }>("/api/admin/settings"),
       ]);
       setStats(st.stats);
       setCabangList(cb.cabang);
       setRegList(reg.pendaftaran);
-      if (!filterDaerah && !filterCabang && !filterStatus && !searchQuery) {
+      if (!daerah && !cabang && !status && !q) {
         setAllRegSnapshot(reg.pendaftaran);
       }
+      judulAcaraRef.current = stg.settings.judul_acara;
       setJudulAcara(stg.settings.judul_acara);
       setPendaftaranDibuka(stg.settings.pendaftaran_dibuka);
       setCetakKartuAktif(stg.settings.cetak_kartu_aktif);
+      setKtsLookupAktif(Boolean(stg.settings.kts_lookup_aktif));
       setWaAktif(stg.settings.wa_aktif);
       const loadedContacts =
         stg.settings.wa_contacts && stg.settings.wa_contacts.length > 0
@@ -280,21 +396,41 @@ export function AdminDashboardPage({
               pesan: c.pesan || "",
             }))
           : [{ label: "Narahubung", nomor: "", pesan: "" }];
+      waContactsRef.current = loadedContacts;
       setWaContacts(loadedContacts);
+      waPesanRef.current = stg.settings.wa_pesan;
       setWaPesan(stg.settings.wa_pesan);
       if (stg.settings.daerah_list && stg.settings.daerah_list.length > 0) {
+        daerahListRef.current = stg.settings.daerah_list;
         setDaerahList(stg.settings.daerah_list);
       }
+      setWidgetCountdownAktif(Boolean(stg.settings.widget_countdown_aktif));
+      setWidgetCountdownTarget(stg.settings.widget_countdown_target || "");
+      setWidgetPengumumanAktif(Boolean(stg.settings.widget_pengumuman_aktif));
+      const loadedPengumumanTeks = stg.settings.widget_pengumuman_teks || "";
+      widgetPengumumanTeksRef.current = loadedPengumumanTeks;
+      setWidgetPengumumanTeks(loadedPengumumanTeks);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Gagal memuat data.");
     } finally {
       setLoading(false);
     }
-  }, [filterDaerah, filterCabang, filterStatus, searchQuery]);
+  }, []);
 
   React.useEffect(() => {
+    hasLoadedOnceRef.current = true;
     loadAll();
   }, [loadAll]);
+
+  const skipFirstFilterFetchRef = React.useRef(true);
+  React.useEffect(() => {
+    if (skipFirstFilterFetchRef.current) {
+      skipFirstFilterFetchRef.current = false;
+      return;
+    }
+    if (!hasLoadedOnceRef.current) return;
+    fetchPendaftaran(filterDaerah, filterCabang, filterStatus, debouncedSearch);
+  }, [filterDaerah, filterCabang, filterStatus, debouncedSearch, fetchPendaftaran]);
 
   async function openDetail(id: number) {
     setDetailOpen(true);
@@ -438,7 +574,7 @@ export function AdminDashboardPage({
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
-    const cleanedDaerah = daerahList
+    const cleanedDaerah = daerahListRef.current
       .map((d) => d.trim().replace(/\s+/g, " ").toUpperCase())
       .filter(Boolean);
     const uniqueDaerah = Array.from(new Set(cleanedDaerah));
@@ -446,26 +582,43 @@ export function AdminDashboardPage({
       notify("Daftar asrama tidak boleh kosong.");
       return;
     }
+    const nextJudul = judulAcaraRef.current;
+    const nextWaPesan = waPesanRef.current;
+    const nextContacts = waContactsRef.current
+      .map((c) => ({
+        label: c.label.trim() || "Narahubung",
+        nomor: c.nomor.trim(),
+        ...(c.pesan?.trim() ? { pesan: c.pesan.trim() } : {}),
+      }))
+      .filter((c) => c.nomor.length > 0);
     setSavingSettings(true);
     try {
       await apiJson("/api/admin/settings", {
         method: "PUT",
         body: JSON.stringify({
-          judul_acara: judulAcara,
+          judul_acara: nextJudul,
           pendaftaran_dibuka: pendaftaranDibuka,
           cetak_kartu_aktif: cetakKartuAktif,
+          kts_lookup_aktif: ktsLookupAktif,
           wa_aktif: waAktif,
-          wa_contacts: waContacts
-            .map((c) => ({
-              label: c.label.trim() || "Narahubung",
-              nomor: c.nomor.trim(),
-              ...(c.pesan?.trim() ? { pesan: c.pesan.trim() } : {}),
-            }))
-            .filter((c) => c.nomor.length > 0),
-          wa_pesan: waPesan,
+          wa_contacts: nextContacts,
+          wa_pesan: nextWaPesan,
           daerah_list: uniqueDaerah,
+          widget_countdown_aktif: widgetCountdownAktif,
+          widget_countdown_target: widgetCountdownTarget,
+          widget_pengumuman_aktif: widgetPengumumanAktif,
+          widget_pengumuman_teks: widgetPengumumanTeksRef.current,
         }),
       });
+      setJudulAcara(nextJudul);
+      setWaPesan(nextWaPesan);
+      setWaContacts(
+        nextContacts.length > 0
+          ? nextContacts.map((c) => ({ label: c.label, nomor: c.nomor, pesan: c.pesan || "" }))
+          : [{ label: "Narahubung", nomor: "", pesan: "" }]
+      );
+      setWidgetPengumumanTeks(widgetPengumumanTeksRef.current);
+      daerahListRef.current = uniqueDaerah;
       setDaerahList(uniqueDaerah);
       notify("Pengaturan aplikasi berhasil disimpan.");
     } catch (err) {
@@ -483,13 +636,22 @@ export function AdminDashboardPage({
   const verifiedCount =
     stats.status_counts.find((s) => s.status === "terverifikasi")?.total ?? 0;
 
+  const setMobileSection = React.useCallback<
+    React.Dispatch<React.SetStateAction<"peserta" | "cabang" | "pengaturan">>
+  >((value) => {
+    setActiveSection((prev) => {
+      const current = prev === "beranda" ? "peserta" : prev;
+      return typeof value === "function" ? value(current) : value;
+    });
+  }, []);
+
   return (
     <>
       {isMobile ? (
         <AdminMobileDashboard
           admin={admin}
-          activeSection={activeSection}
-          setActiveSection={setActiveSection}
+          activeSection={activeSection === "beranda" ? "peserta" : activeSection}
+          setActiveSection={setMobileSection}
           stats={stats}
           cabangList={cabangList}
           regList={regList}
@@ -515,6 +677,8 @@ export function AdminDashboardPage({
           setPendaftaranDibuka={setPendaftaranDibuka}
           cetakKartuAktif={cetakKartuAktif}
           setCetakKartuAktif={setCetakKartuAktif}
+          ktsLookupAktif={ktsLookupAktif}
+          setKtsLookupAktif={setKtsLookupAktif}
           waAktif={waAktif}
           setWaAktif={setWaAktif}
           waContacts={waContacts}
@@ -527,6 +691,20 @@ export function AdminDashboardPage({
           setNewDaerah={setNewDaerah}
           savingSettings={savingSettings}
           saveSettings={saveSettings}
+          widgetCountdownAktif={widgetCountdownAktif}
+          setWidgetCountdownAktif={setWidgetCountdownAktif}
+          widgetCountdownTarget={widgetCountdownTarget}
+          setWidgetCountdownTarget={setWidgetCountdownTarget}
+          widgetPengumumanAktif={widgetPengumumanAktif}
+          setWidgetPengumumanAktif={setWidgetPengumumanAktif}
+          widgetPengumumanTeks={widgetPengumumanTeks}
+          setWidgetPengumumanTeks={setWidgetPengumumanTeks}
+          onAnnouncementDraftChange={handlePengumumanDraftChange}
+          onJudulDraftChange={handleJudulDraftChange}
+          onWaPesanDraftChange={handleWaPesanDraftChange}
+          onDaerahDraftChange={handleDaerahDraftChange}
+          onWaContactDraftChange={handleWaContactDraftChange}
+          onAddDaerah={handleAddDaerah}
           toastMsg={toastMsg}
           notify={notify}
           onLogout={handleLogout}
@@ -562,6 +740,17 @@ export function AdminDashboardPage({
             <SidebarGroupLabel>Manajemen</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={activeSection === "beranda"}
+                    tooltip="Beranda"
+                    onClick={() => setActiveSection("beranda")}
+                  >
+                    <Home />
+                    <span>Beranda</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     isActive={activeSection === "peserta"}
@@ -697,59 +886,107 @@ export function AdminDashboardPage({
             </motion.div>
           )}
 
-          {/* KPI Cards dengan Animate UI SlidingNumber */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
+          {/* SECTION 0: BERANDA (Desktop) */}
+          {activeSection === "beranda" && (
+            <motion.section
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0 }}
-              className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
+              transition={{ duration: 0.2 }}
+              className="space-y-6"
             >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Total Pendaftaran
-                </p>
-                <FolderKanban className="size-4 text-muted-foreground" />
-              </div>
-              <div className="mt-2 text-3xl font-bold tracking-tight">
-                <SlidingNumber number={stats.total_pendaftaran} thousandSeparator="." />
-              </div>
-            </motion.div>
+              {/* KPI Cards dengan Animate UI SlidingNumber */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, delay: 0 }}
+                  className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Total Pendaftaran
+                    </p>
+                    <FolderKanban className="size-4 text-muted-foreground" />
+                  </div>
+                  <div className="mt-2 text-3xl font-bold tracking-tight">
+                    <SlidingNumber number={stats.total_pendaftaran} thousandSeparator="." />
+                  </div>
+                </motion.div>
 
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0.05 }}
-              className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Total Santri Terdaftar
-                </p>
-                <Users className="size-4 text-muted-foreground" />
-              </div>
-              <div className="mt-2 text-3xl font-bold tracking-tight">
-                <SlidingNumber number={stats.total_peserta} thousandSeparator="." />
-              </div>
-            </motion.div>
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, delay: 0.05 }}
+                  className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Total Santri Terdaftar
+                    </p>
+                    <Users className="size-4 text-muted-foreground" />
+                  </div>
+                  <div className="mt-2 text-3xl font-bold tracking-tight">
+                    <SlidingNumber number={stats.total_peserta} thousandSeparator="." />
+                  </div>
+                </motion.div>
 
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0.1 }}
-              className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Terverifikasi Panitia
-                </p>
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, delay: 0.1 }}
+                  className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Terverifikasi Panitia
+                    </p>
+                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                  </div>
+                  <div className="mt-2 text-3xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+                    <SlidingNumber number={verifiedCount} thousandSeparator="." />
+                  </div>
+                </motion.div>
               </div>
-              <div className="mt-2 text-3xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
-                <SlidingNumber number={verifiedCount} thousandSeparator="." />
-              </div>
-            </motion.div>
-          </div>
+
+              <AnnouncementWidget
+                enabled={widgetPengumumanAktif}
+                text={widgetPengumumanTeks}
+              />
+
+              <CountdownWidget
+                enabled={widgetCountdownAktif}
+                target={widgetCountdownTarget}
+              />
+
+              <AsramaCountWidget
+                daerahList={daerahList}
+                counts={stats.per_daerah ?? []}
+                cabangList={cabangList}
+                perDaerahCabang={stats.per_daerah_cabang ?? []}
+                onSelectDaerah={(code) => {
+                  setFilterDaerah(code);
+                  setActiveSection("peserta");
+                }}
+              />
+
+              {(!widgetPengumumanAktif || !widgetPengumumanTeks.trim()) &&
+                (!widgetCountdownAktif || !widgetCountdownTarget) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                    <span>
+                      Widget <strong>Pengumuman</strong> dan <strong>Hitung Mundur Penutupan</strong> sedang tidak aktif.
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setActiveSection("pengaturan")}
+                    >
+                      Atur di Pengaturan
+                    </Button>
+                  </div>
+                )}
+            </motion.section>
+          )}
 
           {/* SECTION 1: PESERTA */}
           {activeSection === "peserta" && (
@@ -852,7 +1089,7 @@ export function AdminDashboardPage({
                     <tbody className="divide-y divide-border">
                       {regList.map((row) => (
                         <tr key={row.id} className="transition-colors hover:bg-muted/40">
-                          <td className="font-mono-code px-4 py-3 text-xs font-medium">
+                          <td className="px-4 py-3 text-xs font-medium tabular-nums">
                             {row.kode_pendaftaran}
                           </td>
                           <td className="px-4 py-3">
@@ -875,7 +1112,7 @@ export function AdminDashboardPage({
                           </td>
                           <td className="px-4 py-3">
                             <div>{row.asrama_utama}</div>
-                            <div className="font-mono-code text-xs text-muted-foreground">
+                            <div className="text-xs text-muted-foreground tabular-nums">
                               NIS: {row.nis_utama}
                             </div>
                           </td>
@@ -1025,12 +1262,13 @@ export function AdminDashboardPage({
                       <label htmlFor="judul_acara" className="block text-sm font-medium">
                         Judul Acara / Kegiatan
                       </label>
-                      <Input
+                      <DraftInput
                         id="judul_acara"
                         type="text"
                         required
                         value={judulAcara}
-                        onChange={(e) => setJudulAcara(e.target.value)}
+                        onCommit={setJudulAcara}
+                        onDraftChange={handleJudulDraftChange}
                         className="mt-1.5"
                       />
                     </div>
@@ -1067,6 +1305,22 @@ export function AdminDashboardPage({
                       />
                     </div>
 
+                    <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                      <div>
+                        <label htmlFor="sw_kts_lookup" className="text-sm font-medium">
+                          Aktifkan Isi Otomatis KTS (Scan QR / NIS)
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          Jika dimatikan, kolom input NIS dan tombol Scan QR KTS disembunyikan dari form pendaftaran publik.
+                        </p>
+                      </div>
+                      <Switch
+                        id="sw_kts_lookup"
+                        checked={ktsLookupAktif}
+                        onCheckedChange={setKtsLookupAktif}
+                      />
+                    </div>
+
                     <div className="space-y-3 rounded-lg border p-4">
                       <div>
                         <h3 className="text-sm font-medium">Daftar Asrama</h3>
@@ -1078,18 +1332,19 @@ export function AdminDashboardPage({
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {daerahList.map((item, idx) => (
                           <div key={idx} className="flex items-center gap-1.5">
-                            <Input
+                            <DraftInput
                               type="text"
                               maxLength={20}
                               value={item}
                               aria-label={`Kode asrama ke-${idx + 1}`}
                               placeholder="Misal: A, B, LPBA"
-                              onChange={(e) => {
-                                const val = e.target.value.toUpperCase();
+                              transform={(v) => v.toUpperCase()}
+                              onDraftChange={(val) => handleDaerahDraftChange(idx, val)}
+                              onCommit={(val) =>
                                 setDaerahList((prev) =>
                                   prev.map((d, i) => (i === idx ? val : d))
-                                );
-                              }}
+                                )
+                              }
                               className="h-9 min-w-0 flex-1 font-medium uppercase"
                             />
                             <Button
@@ -1099,9 +1354,11 @@ export function AdminDashboardPage({
                               disabled={daerahList.length <= 1}
                               aria-label={`Hapus asrama ${item || idx + 1}`}
                               className="h-9 shrink-0 px-2 text-destructive hover:text-destructive"
-                              onClick={() =>
-                                setDaerahList((prev) => prev.filter((_, i) => i !== idx))
-                              }
+                              onClick={() => {
+                                const next = daerahListRef.current.filter((_, i) => i !== idx);
+                                daerahListRef.current = next;
+                                setDaerahList(next);
+                              }}
                             >
                               <Trash2 className="size-4" />
                             </Button>
@@ -1110,47 +1367,11 @@ export function AdminDashboardPage({
                       </div>
 
                       <div className="flex items-center gap-2 border-t pt-3">
-                        <Input
-                          type="text"
-                          maxLength={20}
-                          value={newDaerah}
-                          placeholder="Tambah asrama baru (misal: H)"
-                          aria-label="Tambah asrama baru"
-                          onChange={(e) => setNewDaerah(e.target.value.toUpperCase())}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              const code = newDaerah.trim().replace(/\s+/g, " ").toUpperCase();
-                              if (!code) return;
-                              if (daerahList.some((d) => d.trim().toUpperCase() === code)) {
-                                notify(`Asrama "${code}" sudah ada.`);
-                                return;
-                              }
-                              setDaerahList((prev) => [...prev, code]);
-                              setNewDaerah("");
-                            }
-                          }}
-                          className="h-9 flex-1 uppercase"
+                        <AddDaerahRow
+                          disabled={daerahList.length >= 40}
+                          inputClassName="h-9 flex-1 uppercase"
+                          onAdd={handleAddDaerah}
                         />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={daerahList.length >= 40 || !newDaerah.trim()}
-                          onClick={() => {
-                            const code = newDaerah.trim().replace(/\s+/g, " ").toUpperCase();
-                            if (!code) return;
-                            if (daerahList.some((d) => d.trim().toUpperCase() === code)) {
-                              notify(`Asrama "${code}" sudah ada.`);
-                              return;
-                            }
-                            setDaerahList((prev) => [...prev, code]);
-                            setNewDaerah("");
-                          }}
-                        >
-                          <Plus className="mr-1 size-3.5" />
-                          Tambah
-                        </Button>
                       </div>
                     </div>
 
@@ -1189,12 +1410,15 @@ export function AdminDashboardPage({
                             variant="outline"
                             size="sm"
                             disabled={waContacts.length >= 10}
-                            onClick={() =>
-                              setWaContacts((prev) => [
-                                ...prev,
-                                { label: `Narahubung ${prev.length + 1}`, nomor: "", pesan: "" },
-                              ])
-                            }
+                            onClick={() => {
+                              const current = waContactsRef.current;
+                              const next = [
+                                ...current,
+                                { label: `Narahubung ${current.length + 1}`, nomor: "", pesan: "" },
+                              ];
+                              waContactsRef.current = next;
+                              setWaContacts(next);
+                            }}
                           >
                             <Plus className="mr-1 size-3.5" />
                             Tambah Narahubung
@@ -1217,9 +1441,11 @@ export function AdminDashboardPage({
                                     variant="ghost"
                                     size="sm"
                                     className="h-7 px-2 text-destructive hover:text-destructive"
-                                    onClick={() =>
-                                      setWaContacts((prev) => prev.filter((_, i) => i !== idx))
-                                    }
+                                    onClick={() => {
+                                      const next = waContactsRef.current.filter((_, i) => i !== idx);
+                                      waContactsRef.current = next;
+                                      setWaContacts(next);
+                                    }}
                                   >
                                     <Trash2 className="mr-1 size-3.5" />
                                     Hapus
@@ -1235,16 +1461,19 @@ export function AdminDashboardPage({
                                   >
                                     Label / Nama
                                   </label>
-                                  <Input
+                                  <DraftInput
                                     id={`wa_label_${idx}`}
                                     type="text"
                                     maxLength={40}
                                     placeholder="Misal: Admin Putra"
                                     value={contact.label}
-                                    onChange={(e) =>
+                                    onDraftChange={(val) =>
+                                      handleWaContactDraftChange(idx, "label", val)
+                                    }
+                                    onCommit={(val) =>
                                       setWaContacts((prev) =>
                                         prev.map((item, i) =>
-                                          i === idx ? { ...item, label: e.target.value } : item
+                                          i === idx ? { ...item, label: val } : item
                                         )
                                       )
                                     }
@@ -1259,16 +1488,19 @@ export function AdminDashboardPage({
                                   >
                                     Nomor WhatsApp
                                   </label>
-                                  <Input
+                                  <DraftInput
                                     id={`wa_nomor_${idx}`}
                                     type="tel"
                                     inputMode="numeric"
                                     placeholder="Contoh: 081234567890"
                                     value={contact.nomor}
-                                    onChange={(e) =>
+                                    onDraftChange={(val) =>
+                                      handleWaContactDraftChange(idx, "nomor", val)
+                                    }
+                                    onCommit={(val) =>
                                       setWaContacts((prev) =>
                                         prev.map((item, i) =>
-                                          i === idx ? { ...item, nomor: e.target.value } : item
+                                          i === idx ? { ...item, nomor: val } : item
                                         )
                                       )
                                     }
@@ -1284,16 +1516,19 @@ export function AdminDashboardPage({
                                 >
                                   Pesan Khusus (Opsional)
                                 </label>
-                                <Input
+                                <DraftInput
                                   id={`wa_pesan_${idx}`}
                                   type="text"
                                   maxLength={300}
                                   placeholder="Kosongkan untuk memakai pesan default di bawah"
                                   value={contact.pesan || ""}
-                                  onChange={(e) =>
+                                  onDraftChange={(val) =>
+                                    handleWaContactDraftChange(idx, "pesan", val)
+                                  }
+                                  onCommit={(val) =>
                                     setWaContacts((prev) =>
                                       prev.map((item, i) =>
-                                        i === idx ? { ...item, pesan: e.target.value } : item
+                                        i === idx ? { ...item, pesan: val } : item
                                       )
                                     )
                                   }
@@ -1312,16 +1547,78 @@ export function AdminDashboardPage({
                         <label htmlFor="wa_pesan" className="block text-sm font-medium">
                           Pesan Otomatis Default (Opsional)
                         </label>
-                        <textarea
+                        <DraftTextarea
                           id="wa_pesan"
                           rows={3}
                           maxLength={300}
                           placeholder="Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya..."
                           value={waPesan}
-                          onChange={(e) => setWaPesan(e.target.value)}
-                          className="mt-1.5 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                          onDraftChange={handleWaPesanDraftChange}
+                          onCommit={setWaPesan}
                         />
                       </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Widget Beranda (Pengumuman & Hitung Mundur) */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="space-y-4 rounded-xl border bg-card p-6 text-card-foreground shadow-xs">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <label htmlFor="sw_widget_pengumuman" className="text-base font-semibold">
+                          Widget Pengumuman Singkat
+                        </label>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Tampilkan pesan singkat panitia di Beranda &amp; form pendaftaran publik. Otomatis sembunyi jika kosong.
+                        </p>
+                      </div>
+                      <Switch
+                        id="sw_widget_pengumuman"
+                        checked={widgetPengumumanAktif}
+                        onCheckedChange={setWidgetPengumumanAktif}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="widget_pengumuman_teks" className="block text-sm font-medium">
+                        Isi Pengumuman
+                      </label>
+                      <AnnouncementTextarea
+                        id="widget_pengumuman_teks"
+                        value={widgetPengumumanTeks}
+                        onChange={setWidgetPengumumanTeks}
+                        onDraftChange={handlePengumumanDraftChange}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-4 rounded-xl border bg-card p-6 text-card-foreground shadow-xs">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <label htmlFor="sw_widget_countdown" className="text-base font-semibold">
+                          Widget Hitung Mundur Penutupan
+                        </label>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Tampilkan sisa waktu menuju batas penutupan pendaftaran di Beranda &amp; form publik.
+                        </p>
+                      </div>
+                      <Switch
+                        id="sw_widget_countdown"
+                        checked={widgetCountdownAktif}
+                        onCheckedChange={setWidgetCountdownAktif}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="widget_countdown_target" className="block text-sm font-medium">
+                        Tanggal & Jam Batas Penutupan
+                      </label>
+                      <Input
+                        id="widget_countdown_target"
+                        type="datetime-local"
+                        value={widgetCountdownTarget}
+                        onChange={(e) => setWidgetCountdownTarget(e.target.value)}
+                        className="mt-1.5"
+                      />
                     </div>
                   </div>
                 </div>
@@ -1405,7 +1702,7 @@ export function AdminDashboardPage({
                             </p>
                             <p className="text-xs text-muted-foreground">
                               Asrama: {a.asrama} •{" "}
-                              <span className="font-mono-code font-medium text-foreground">
+                              <span className="font-medium text-foreground tabular-nums">
                                 NIS: {a.nis}
                               </span>
                             </p>

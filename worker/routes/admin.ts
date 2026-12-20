@@ -177,28 +177,35 @@ adminRoutes.get("/me", (c) => {
 });
 
 adminRoutes.get("/stats", async (c) => {
-  const [totalReg, totalPeserta, statusRows, perCabang] = await Promise.all([
-    c.env.DB.prepare("SELECT COUNT(*) AS total FROM pendaftaran").first<{ total: number }>(),
-    c.env.DB.prepare("SELECT COUNT(*) AS total FROM peserta_anggota").first<{ total: number }>(),
-    c.env.DB.prepare(
-      "SELECT status, COUNT(*) AS total FROM pendaftaran GROUP BY status"
-    ).all<{ status: string; total: number }>(),
-    c.env.DB.prepare(
-      `SELECT c.id, c.nama, c.kategori, c.wajib_kk, c.wajib_naskah,
-              COUNT(p.id) AS total_pendaftaran
-       FROM cabang_lomba c
-       LEFT JOIN pendaftaran p ON p.cabang_id = c.id
-       GROUP BY c.id
-       ORDER BY c.id ASC`
-    ).all<{
-      id: number;
-      nama: string;
-      kategori: string;
-      wajib_kk: number;
-      wajib_naskah: number;
-      total_pendaftaran: number;
-    }>(),
-  ]);
+  const [totalReg, totalPeserta, statusRows, perCabang, perDaerah, perDaerahCabang] =
+    await Promise.all([
+      c.env.DB.prepare("SELECT COUNT(*) AS total FROM pendaftaran").first<{ total: number }>(),
+      c.env.DB.prepare("SELECT COUNT(*) AS total FROM peserta_anggota").first<{ total: number }>(),
+      c.env.DB.prepare(
+        "SELECT status, COUNT(*) AS total FROM pendaftaran GROUP BY status"
+      ).all<{ status: string; total: number }>(),
+      c.env.DB.prepare(
+        `SELECT c.id, c.nama, c.kategori, c.wajib_kk, c.wajib_naskah,
+                COUNT(p.id) AS total_pendaftaran
+         FROM cabang_lomba c
+         LEFT JOIN pendaftaran p ON p.cabang_id = c.id
+         GROUP BY c.id
+         ORDER BY c.id ASC`
+      ).all<{
+        id: number;
+        nama: string;
+        kategori: string;
+        wajib_kk: number;
+        wajib_naskah: number;
+        total_pendaftaran: number;
+      }>(),
+      c.env.DB.prepare(
+        "SELECT daerah, COUNT(*) AS total_pendaftaran FROM pendaftaran GROUP BY daerah ORDER BY daerah ASC"
+      ).all<{ daerah: string; total_pendaftaran: number }>(),
+      c.env.DB.prepare(
+        "SELECT daerah, cabang_id, COUNT(*) AS total FROM pendaftaran GROUP BY daerah, cabang_id"
+      ).all<{ daerah: string; cabang_id: number; total: number }>(),
+    ]);
 
   return c.json({
     ok: true,
@@ -207,6 +214,8 @@ adminRoutes.get("/stats", async (c) => {
       total_peserta: totalPeserta?.total ?? 0,
       status_counts: statusRows.results,
       per_cabang: perCabang.results,
+      per_daerah: perDaerah.results,
+      per_daerah_cabang: perDaerahCabang.results,
     },
   });
 });
@@ -797,6 +806,7 @@ adminRoutes.get("/settings", async (c) => {
     settings: {
       cetak_kartu_aktif: map.cetak_kartu_aktif === "true",
       pendaftaran_dibuka: map.pendaftaran_dibuka !== "false",
+      kts_lookup_aktif: map.kts_lookup_aktif === "true",
       judul_acara: map.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
       wa_aktif: map.wa_aktif === "true",
       wa_nomor: map.wa_nomor || "",
@@ -806,6 +816,10 @@ adminRoutes.get("/settings", async (c) => {
         "Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya tentang pendaftaran lomba.",
       wa_contacts: parseWaContactsFromMap(map),
       daerah_list: parseDaerahList(map.daerah_list),
+      widget_countdown_aktif: map.widget_countdown_aktif === "true",
+      widget_countdown_target: map.widget_countdown_target || "",
+      widget_pengumuman_aktif: map.widget_pengumuman_aktif === "true",
+      widget_pengumuman_teks: map.widget_pengumuman_teks || "",
     },
   });
 });
@@ -814,9 +828,27 @@ adminRoutes.put("/settings", async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   const cetakKartu = body?.cetak_kartu_aktif ? "true" : "false";
   const pendaftaranDibuka = body?.pendaftaran_dibuka ? "true" : "false";
+  const ktsLookupAktif = body?.kts_lookup_aktif ? "true" : "false";
   const judulAcara = cleanText(body?.judul_acara, 100) || "Musabaqah Akhirus Sanah (MAS)";
   const waAktif = body?.wa_aktif ? "true" : "false";
   const waPesan = cleanText(body?.wa_pesan, 300);
+  const widgetCountdownAktif = body?.widget_countdown_aktif ? "true" : "false";
+  const widgetCountdownTarget = cleanText(body?.widget_countdown_target, 40);
+  const widgetPengumumanAktif = body?.widget_pengumuman_aktif ? "true" : "false";
+  const widgetPengumumanTeks = cleanText(body?.widget_pengumuman_teks, 400);
+
+  if (widgetCountdownAktif === "true" && !widgetCountdownTarget) {
+    return c.json(
+      { ok: false, error: "Isi tanggal & jam batas penutupan terlebih dahulu." },
+      400
+    );
+  }
+  if (widgetCountdownTarget && Number.isNaN(Date.parse(widgetCountdownTarget))) {
+    return c.json(
+      { ok: false, error: "Format tanggal batas penutupan tidak valid." },
+      400
+    );
+  }
 
   const rawContacts = Array.isArray(body?.wa_contacts) ? body.wa_contacts : null;
   const waContacts: Array<{ label: string; nomor: string; pesan?: string }> = [];
@@ -895,6 +927,9 @@ adminRoutes.put("/settings", async (c) => {
       "INSERT INTO app_settings (key, value) VALUES ('pendaftaran_dibuka', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     ).bind(pendaftaranDibuka),
     c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('kts_lookup_aktif', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(ktsLookupAktif),
+    c.env.DB.prepare(
       "INSERT INTO app_settings (key, value) VALUES ('judul_acara', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     ).bind(judulAcara),
     c.env.DB.prepare(
@@ -912,6 +947,18 @@ adminRoutes.put("/settings", async (c) => {
     c.env.DB.prepare(
       "INSERT INTO app_settings (key, value) VALUES ('wa_contacts', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     ).bind(waContactsJson),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('widget_countdown_aktif', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(widgetCountdownAktif),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('widget_countdown_target', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(widgetCountdownTarget),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('widget_pengumuman_aktif', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(widgetPengumumanAktif),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('widget_pengumuman_teks', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(widgetPengumumanTeks),
   ];
 
   if (daerahList) {

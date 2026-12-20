@@ -116,6 +116,74 @@
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Animasi halus untuk widget hitung mundur */
+@keyframes countdown-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes countdown-tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes countdown-digit-tick {
+  from {
+    opacity: 0;
+    transform: translateY(-7px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes countdown-colon-pulse {
+  0%, 100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 0.22;
+  }
+}
+
+.countdown-card-in {
+  animation: countdown-card-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.countdown-tile-in {
+  animation: countdown-tile-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.countdown-digit-tick {
+  animation: countdown-digit-tick 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.countdown-colon-pulse {
+  animation: countdown-colon-pulse 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown-card-in,
+  .countdown-tile-in,
+  .countdown-digit-tick,
+  .countdown-colon-pulse {
+    animation: none !important;
+  }
+}
+
 /* Responsive Table Pattern (modern-web-guidance) */
 .table-wrapper {
   overflow: auto;

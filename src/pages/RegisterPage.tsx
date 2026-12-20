@@ -27,6 +27,7 @@ import {
 } from "@/lib/api";
 import { BrandLogoSvg } from "@/components/brand-logo";
 import { FloatingWaButton } from "@/components/floating-wa-button";
+import { AnnouncementWidget, CountdownWidget } from "@/components/dashboard-widgets";
 import { QrScannerModal } from "@/components/qr-scanner-modal";
 import { compressImageFile } from "@/lib/image-compress";
 import {
@@ -950,12 +951,23 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                   </div>
 
                   <h1 className="text-[30px] font-bold leading-[36px] tracking-[-0.35px] text-black sm:text-[32px] dark:text-[#F5F5F5]">
-                    Pilih Daerah atau Asrama
+                    Pilih Daerah
                   </h1>
                   <p className={`text-[13px] leading-[18px] ${PUBLIC_MUTED_TEXT}`}>
-                    Pilih daerah tempat tinggal Anda untuk melanjutkan pendaftaran.
+                    Tentukan asrama Anda untuk melanjutkan.
                   </p>
                 </div>
+
+                <AnnouncementWidget
+                  enabled={Boolean(config.settings.widget_pengumuman_aktif)}
+                  text={config.settings.widget_pengumuman_teks || ""}
+                />
+
+                <CountdownWidget
+                  compact
+                  enabled={Boolean(config.settings.widget_countdown_aktif)}
+                  target={config.settings.widget_countdown_target || ""}
+                />
 
                 <nav aria-label="Daftar Asrama" className="space-y-6">
                   <div className={PUBLIC_GROUP_CARD}>
@@ -995,6 +1007,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                 </nav>
 
                 {/* Opsi Cepat: Scan QR KTS atau Input NIS (Opsional) */}
+                {config.settings.kts_lookup_aktif && (
                 <section aria-label="Isi Otomatis dengan KTS" className="space-y-3 pt-1">
                   <div className="flex items-center gap-3 px-1">
                     <div className="h-[0.5px] flex-1 bg-[#C6C6C8]/80 dark:bg-[#262626]" />
@@ -1081,6 +1094,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                     </AnimatePresence>
                   </div>
                 </section>
+                )}
               </motion.div>
             ) : !config.settings.pendaftaran_dibuka ? (
               <motion.div
@@ -1729,7 +1743,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
               exit={{ opacity: 0, transition: VIEW_EXIT }}
               className={`px-4 py-6 text-center text-[12px] ${PUBLIC_MUTED_TEXT}`}
             >
-              {config.settings.judul_acara} · Panitia Musabaqah Akhirus Sanah
+              Panitia {config.settings.judul_acara}
             </motion.footer>
           )}
         </AnimatePresence>
@@ -1741,15 +1755,17 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
           aboveStickyBar={Boolean(selectedDaerah) && !successData}
         />
 
-        <QrScannerModal
-          open={scannerOpen}
-          onClose={() => setScannerOpen(false)}
-          onDetected={(nis) => {
-            setScannerOpen(false);
-            setLookupNis(nis);
-            void handleLookupNis(nis);
-          }}
-        />
+        {config.settings.kts_lookup_aktif && (
+          <QrScannerModal
+            open={scannerOpen}
+            onClose={() => setScannerOpen(false)}
+            onDetected={(nis) => {
+              setScannerOpen(false);
+              setLookupNis(nis);
+              void handleLookupNis(nis);
+            }}
+          />
+        )}
       </div>
     </MotionConfig>
   );

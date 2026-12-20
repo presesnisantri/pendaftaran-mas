@@ -164,6 +164,7 @@ publicRoutes.get("/config", async (c) => {
       judul_acara: settings.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
       pendaftaran_dibuka: settings.pendaftaran_dibuka !== "false",
       cetak_kartu_aktif: settings.cetak_kartu_aktif === "true",
+      kts_lookup_aktif: settings.kts_lookup_aktif === "true",
       wa_aktif: settings.wa_aktif === "true",
       wa_nomor: settings.wa_nomor || "",
       wa_label: settings.wa_label || "Narahubung",
@@ -172,12 +173,28 @@ publicRoutes.get("/config", async (c) => {
         "Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya tentang pendaftaran lomba.",
       wa_contacts: parseWaContacts(settings),
       daerah_list: daerahList,
+      widget_countdown_aktif: settings.widget_countdown_aktif === "true",
+      widget_countdown_target: settings.widget_countdown_target || "",
+      widget_pengumuman_aktif: settings.widget_pengumuman_aktif === "true",
+      widget_pengumuman_teks: settings.widget_pengumuman_teks || "",
     },
     cabang,
   });
 });
 
 publicRoutes.get("/santri/lookup", async (c) => {
+  const settings = await getSettingsMap(c.env.DB);
+  if (settings.kts_lookup_aktif !== "true") {
+    return c.json(
+      {
+        ok: false,
+        code: "disabled",
+        error: "Fitur isi otomatis KTS sedang dinonaktifkan oleh panitia. Silakan pilih asrama secara manual.",
+      },
+      403
+    );
+  }
+
   const nis = cleanText(c.req.query("nis"), 25);
   if (!isValidNis(nis)) {
     return c.json(
