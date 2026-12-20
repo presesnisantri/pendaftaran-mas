@@ -139,6 +139,7 @@ export function AdminDashboardPage({
   const [loading, setLoading] = React.useState(true);
 
   // Filter peserta
+  const [filterDaerah, setFilterDaerah] = React.useState("");
   const [filterCabang, setFilterCabang] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -244,7 +245,7 @@ export function AdminDashboardPage({
         apiJson<{ ok: boolean; stats: StatsData }>("/api/admin/stats"),
         apiJson<{ ok: boolean; cabang: AdminCabang[] }>("/api/admin/cabang"),
         apiJson<{ ok: boolean; pendaftaran: PendaftaranRow[] }>(
-          `/api/admin/pendaftaran?cabang_id=${encodeURIComponent(filterCabang)}&status=${encodeURIComponent(filterStatus)}&q=${encodeURIComponent(searchQuery)}`
+          `/api/admin/pendaftaran?daerah=${encodeURIComponent(filterDaerah)}&cabang_id=${encodeURIComponent(filterCabang)}&status=${encodeURIComponent(filterStatus)}&q=${encodeURIComponent(searchQuery)}`
         ),
         apiJson<{
           ok: boolean;
@@ -264,7 +265,7 @@ export function AdminDashboardPage({
       setStats(st.stats);
       setCabangList(cb.cabang);
       setRegList(reg.pendaftaran);
-      if (!filterCabang && !filterStatus && !searchQuery) {
+      if (!filterDaerah && !filterCabang && !filterStatus && !searchQuery) {
         setAllRegSnapshot(reg.pendaftaran);
       }
       setJudulAcara(stg.settings.judul_acara);
@@ -289,7 +290,7 @@ export function AdminDashboardPage({
     } finally {
       setLoading(false);
     }
-  }, [filterCabang, filterStatus, searchQuery]);
+  }, [filterDaerah, filterCabang, filterStatus, searchQuery]);
 
   React.useEffect(() => {
     loadAll();
@@ -494,6 +495,8 @@ export function AdminDashboardPage({
           regList={regList}
           allRegSnapshot={allRegSnapshot}
           loading={loading}
+          filterDaerah={filterDaerah}
+          setFilterDaerah={setFilterDaerah}
           filterCabang={filterCabang}
           setFilterCabang={setFilterCabang}
           filterStatus={filterStatus}
@@ -769,6 +772,19 @@ export function AdminDashboardPage({
                       className="pl-9"
                     />
                   </div>
+                  <AnimateSelect
+                    ariaLabel="Filter asrama"
+                    value={filterDaerah}
+                    onValueChange={setFilterDaerah}
+                    className="min-w-[160px]"
+                    options={[
+                      { value: "", label: "Semua Asrama" },
+                      ...daerahList.map((d) => ({
+                        value: d,
+                        label: /^asrama\b/i.test(d.trim()) ? d.trim() : `Asrama ${d}`,
+                      })),
+                    ]}
+                  />
                   <AnimateSelect
                     ariaLabel="Filter cabang lomba"
                     value={filterCabang}

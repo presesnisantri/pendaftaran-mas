@@ -66,6 +66,8 @@ export interface AdminMobileDashboardProps {
   regList: PendaftaranRow[];
   allRegSnapshot: PendaftaranRow[];
   loading: boolean;
+  filterDaerah: string;
+  setFilterDaerah: (val: string) => void;
   filterCabang: string;
   setFilterCabang: (val: string) => void;
   filterStatus: string;
@@ -138,6 +140,8 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     regList,
     allRegSnapshot,
     loading,
+    filterDaerah,
+    setFilterDaerah,
     filterCabang,
     setFilterCabang,
     filterStatus,
@@ -179,7 +183,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
 
   // Screen 1 ("asrama") >> Screen 2/5 ("main")
   const [mobileView, setMobileView] = React.useState<"asrama" | "main">("asrama");
-  const [selectedAsrama, setSelectedAsrama] = React.useState<string>("ALL");
+  const selectedAsrama = filterDaerah || "ALL";
   const [menuOpen, setMenuOpen] = React.useState(false);
 
   // Per-asrama counts from unfiltered snapshot (falls back to regList)
@@ -214,7 +218,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
       : visibleRegs.filter((r) => r.status === "terverifikasi").length;
 
   const handleSelectAsrama = (code: string) => {
-    setSelectedAsrama(code);
+    setFilterDaerah(code === "ALL" ? "" : code);
     setActiveSection("peserta");
     setMobileView("main");
   };

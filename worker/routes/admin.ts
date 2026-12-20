@@ -363,10 +363,21 @@ adminRoutes.get("/pendaftaran", async (c) => {
   const cabangId = Number(c.req.query("cabang_id") || 0);
   const status = cleanText(c.req.query("status") || "", 20);
   const q = cleanText(c.req.query("q") || "", 60);
+  const rawDaerah = cleanDaerahCode(c.req.query("daerah"));
 
   const conditions: string[] = [];
   const params: unknown[] = [];
 
+  if (rawDaerah) {
+    const daerahRow = await c.env.DB.prepare(
+      "SELECT value FROM app_settings WHERE key = 'daerah_list'"
+    ).first<{ value: string }>();
+    const daerahList = parseDaerahList(daerahRow?.value);
+    if (daerahList.includes(rawDaerah)) {
+      conditions.push("p.daerah = ?");
+      params.push(rawDaerah);
+    }
+  }
   if (cabangId > 0) {
     conditions.push("p.cabang_id = ?");
     params.push(cabangId);
