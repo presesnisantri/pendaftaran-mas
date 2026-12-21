@@ -622,7 +622,7 @@ publicRoutes.get("/bukti/:kode", async (c) => {
   }
 
   const row = await c.env.DB.prepare(
-    `SELECT p.id, p.kode_pendaftaran, p.nama_tim, p.nama_utama, p.asrama_utama, p.nis_utama,
+    `SELECT p.id, p.kode_pendaftaran, p.daerah, p.kategori_pilihan, p.nama_tim, p.nama_utama, p.asrama_utama, p.nis_utama,
             p.status, p.created_at, c.nama AS cabang_nama, c.kategori
      FROM pendaftaran p
      JOIN cabang_lomba c ON c.id = p.cabang_id
@@ -632,6 +632,8 @@ publicRoutes.get("/bukti/:kode", async (c) => {
     .first<{
       id: number;
       kode_pendaftaran: string;
+      daerah: string;
+      kategori_pilihan: string | null;
       nama_tim: string | null;
       nama_utama: string;
       asrama_utama: string;
@@ -647,10 +649,10 @@ publicRoutes.get("/bukti/:kode", async (c) => {
   }
 
   const { results: anggota } = await c.env.DB.prepare(
-    "SELECT urutan, nama, asrama, nis FROM peserta_anggota WHERE pendaftaran_id = ? ORDER BY urutan ASC"
+    "SELECT urutan, nama, asrama, nis, peran FROM peserta_anggota WHERE pendaftaran_id = ? ORDER BY urutan ASC"
   )
     .bind(row.id)
-    .all<{ urutan: number; nama: string; asrama: string; nis: string }>();
+    .all<{ urutan: number; nama: string; asrama: string; nis: string; peran: string | null }>();
 
   // Mask NIS dan tidak pernah mengembalikan URL KK/KTS pada endpoint publik demi privasi
   return c.json({
@@ -658,8 +660,10 @@ publicRoutes.get("/bukti/:kode", async (c) => {
     judul_acara: settings.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
     bukti: {
       kode_pendaftaran: row.kode_pendaftaran,
+      daerah: row.daerah,
       cabang_nama: row.cabang_nama,
       kategori: row.kategori,
+      kategori_pilihan: row.kategori_pilihan || null,
       nama_tim: row.nama_tim,
       nama_utama: row.nama_utama,
       asrama_utama: row.asrama_utama,
@@ -670,6 +674,7 @@ publicRoutes.get("/bukti/:kode", async (c) => {
         urutan: a.urutan,
         nama: a.nama,
         asrama: a.asrama,
+        peran: a.peran || null,
         nis_masked: maskNis(a.nis),
       })),
     },

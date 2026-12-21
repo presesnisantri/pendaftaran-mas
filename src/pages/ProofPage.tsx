@@ -9,8 +9,10 @@ import {
 
 interface BuktiData {
   kode_pendaftaran: string;
+  daerah: string;
   cabang_nama: string;
   kategori: string;
+  kategori_pilihan: string | null;
   nama_tim: string | null;
   nama_utama: string;
   asrama_utama: string;
@@ -21,6 +23,7 @@ interface BuktiData {
     urutan: number;
     nama: string;
     asrama: string;
+    peran: string | null;
     nis_masked: string;
   }>;
 }
@@ -128,6 +131,24 @@ export function ProofPage({
               className="overflow-hidden rounded-[12px] bg-white dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]"
             >
               <ul>
+                {bukti.daerah && (
+                  <li>
+                    <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                      <span className="shrink-0 text-[15px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                        Daerah
+                      </span>
+                      <span className="text-right text-[16px] font-medium">
+                        {bukti.daerah.toLowerCase().startsWith("asrama")
+                          ? bukti.daerah
+                          : `Asrama ${bukti.daerah}`}
+                      </span>
+                    </div>
+                    <div
+                      className="ml-4 h-[0.5px] bg-[#C6C6C8]/80 dark:bg-[#1E3529]"
+                      aria-hidden="true"
+                    />
+                  </li>
+                )}
                 <li>
                   <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                     <span className="shrink-0 text-[15px] text-[#6B6B70] dark:text-[#9CAFA3]">
@@ -140,6 +161,22 @@ export function ProofPage({
                     aria-hidden="true"
                   />
                 </li>
+                {bukti.kategori_pilihan && (
+                  <li>
+                    <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                      <span className="shrink-0 text-[15px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                        Kategori
+                      </span>
+                      <span className="text-right text-[16px] font-medium">
+                        {bukti.kategori_pilihan}
+                      </span>
+                    </div>
+                    <div
+                      className="ml-4 h-[0.5px] bg-[#C6C6C8]/80 dark:bg-[#1E3529]"
+                      aria-hidden="true"
+                    />
+                  </li>
+                )}
                 {bukti.nama_tim && (
                   <li>
                     <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
@@ -166,6 +203,22 @@ export function ProofPage({
                     aria-hidden="true"
                   />
                 </li>
+                {bukti.anggota.length === 1 && bukti.anggota[0]?.peran && (
+                  <li>
+                    <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                      <span className="shrink-0 text-[15px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                        Peran
+                      </span>
+                      <span className="text-right text-[16px] font-medium">
+                        {bukti.anggota[0].peran}
+                      </span>
+                    </div>
+                    <div
+                      className="ml-4 h-[0.5px] bg-[#C6C6C8]/80 dark:bg-[#1E3529]"
+                      aria-hidden="true"
+                    />
+                  </li>
+                )}
                 <li>
                   <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                     <span className="shrink-0 text-[15px] text-[#6B6B70] dark:text-[#9CAFA3]">
@@ -220,7 +273,7 @@ export function ProofPage({
                               {a.urutan}. {a.nama}
                             </p>
                             <p className="text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                              {a.asrama}
+                              {a.peran ? `${a.asrama} · ${a.peran}` : a.asrama}
                             </p>
                           </div>
                           <span className="font-mono-code shrink-0 text-[14px] text-[#6B6B70] tabular-nums dark:text-[#9CAFA3]">

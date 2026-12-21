@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronLeft,
   ChevronRight,
   ExternalLink,
   Eye,
@@ -79,6 +80,13 @@ export interface AdminMobileDashboardProps {
   cabangList: AdminCabang[];
   regList: PendaftaranRow[];
   allRegSnapshot: PendaftaranRow[];
+  pagination?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    onPageChange: (page: number) => void;
+  };
   loading: boolean;
   filterDaerah: string;
   setFilterDaerah: (val: string) => void;
@@ -173,6 +181,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     cabangList,
     regList,
     allRegSnapshot,
+    pagination,
     loading,
     filterDaerah,
     setFilterDaerah,
@@ -629,6 +638,49 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                           </footer>
                         </article>
                       ))
+                    )}
+                    {!loading && pagination && pagination.total > 0 && (
+                      <div className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-xs text-muted-foreground">
+                        <div className="text-center tabular-nums">
+                          Menampilkan{" "}
+                          <strong className="font-medium text-foreground">
+                            {(pagination.page - 1) * pagination.limit + 1}–
+                            {Math.min(pagination.page * pagination.limit, pagination.total)}
+                          </strong>{" "}
+                          dari{" "}
+                          <strong className="font-medium text-foreground">
+                            {pagination.total}
+                          </strong>{" "}
+                          pendaftaran
+                        </div>
+                        {pagination.totalPages > 1 && (
+                          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                            <RippleButton
+                              type="button"
+                              variant="outline"
+                              disabled={pagination.page <= 1}
+                              onClick={() => pagination.onPageChange(pagination.page - 1)}
+                              className="min-h-[44px]"
+                            >
+                              <ChevronLeft className="size-4" aria-hidden="true" /> Sebelumnya
+                              <RippleButtonRipples />
+                            </RippleButton>
+                            <span className="px-2 font-semibold text-foreground tabular-nums">
+                              {pagination.page}/{pagination.totalPages}
+                            </span>
+                            <RippleButton
+                              type="button"
+                              variant="outline"
+                              disabled={pagination.page >= pagination.totalPages}
+                              onClick={() => pagination.onPageChange(pagination.page + 1)}
+                              className="min-h-[44px]"
+                            >
+                              Berikutnya <ChevronRight className="size-4" aria-hidden="true" />
+                              <RippleButtonRipples />
+                            </RippleButton>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </section>
                 </main>

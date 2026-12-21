@@ -403,7 +403,23 @@ adminRoutes.get("/pendaftaran", async (c) => {
     params.push(like, like, like, like, like);
   }
 
+  const rawPage = Number(c.req.query("page") || 1);
+  const rawLimit = Number(c.req.query("limit") || 50);
+  const limit = Number.isInteger(rawLimit) ? Math.min(200, Math.max(10, rawLimit)) : 50;
+  const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+
   const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const countRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS total FROM pendaftaran p ${whereSql}`
+  )
+    .bind(...params)
+    .first<{ total: number }>();
+
+  const total = Number(countRow?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(requestedPage, totalPages);
+  const offset = (page - 1) * limit;
+
   const sql = `
     SELECT p.*, c.nama AS cabang_nama, c.kategori, c.kategori_peserta, c.wajib_kk, c.wajib_naskah,
            (SELECT COUNT(*) FROM peserta_anggota a WHERE a.pendaftaran_id = p.id) AS jumlah_anggota
@@ -411,11 +427,20 @@ adminRoutes.get("/pendaftaran", async (c) => {
     JOIN cabang_lomba c ON c.id = p.cabang_id
     ${whereSql}
     ORDER BY p.created_at DESC, p.id DESC
-    LIMIT 300
+    LIMIT ? OFFSET ?
   `;
 
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
-  return c.json({ ok: true, pendaftaran: results });
+  const { results } = await c.env.DB.prepare(sql).bind(...params, limit, offset).all();
+  return c.json({
+    ok: true,
+    pendaftaran: results,
+    pagination: {
+      page,
+      limit,
+      total,
+      total_pages: totalPages,
+    },
+  });
 });
 
 adminRoutes.get("/pendaftaran/:id", async (c) => {

@@ -2,6 +2,8 @@ import * as React from "react";
 import { motion } from "motion/react";
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -155,6 +157,10 @@ export function AdminDashboardPage({
   const [regList, setRegList] = React.useState<PendaftaranRow[]>([]);
   const [allRegSnapshot, setAllRegSnapshot] = React.useState<PendaftaranRow[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const PAGE_SIZE = 50;
+  const [regPage, setRegPage] = React.useState(1);
+  const [regTotal, setRegTotal] = React.useState(0);
+  const [regTotalPages, setRegTotalPages] = React.useState(1);
 
   // Filter peserta
   const [filterDaerah, setFilterDaerah] = React.useState("");
@@ -327,14 +333,21 @@ export function AdminDashboardPage({
   }
 
   const fetchPendaftaran = React.useCallback(
-    async (daerah: string, cabang: string, status: string, q: string) => {
+    async (daerah: string, cabang: string, status: string, q: string, page = 1) => {
       setLoading(true);
       try {
-        const reg = await apiJson<{ ok: boolean; pendaftaran: PendaftaranRow[] }>(
-          `/api/admin/pendaftaran?daerah=${encodeURIComponent(daerah)}&cabang_id=${encodeURIComponent(cabang)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`
+        const reg = await apiJson<{
+          ok: boolean;
+          pendaftaran: PendaftaranRow[];
+          pagination?: { page: number; limit: number; total: number; total_pages: number };
+        }>(
+          `/api/admin/pendaftaran?daerah=${encodeURIComponent(daerah)}&cabang_id=${encodeURIComponent(cabang)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}&page=${page}&limit=${PAGE_SIZE}`
         );
         setRegList(reg.pendaftaran);
-        if (!daerah && !cabang && !status && !q) {
+        setRegPage(reg.pagination?.page ?? page);
+        setRegTotal(reg.pagination?.total ?? reg.pendaftaran.length);
+        setRegTotalPages(reg.pagination?.total_pages ?? 1);
+        if (!daerah && !cabang && !status && !q && (reg.pagination?.page ?? page) === 1) {
           setAllRegSnapshot(reg.pendaftaran);
         }
       } catch (err) {
@@ -346,6 +359,16 @@ export function AdminDashboardPage({
     []
   );
 
+  const handlePageChange = React.useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(regTotalPages, nextPage));
+      if (clamped === regPage && !loading) return;
+      const { daerah, cabang, status, q } = filtersRef.current;
+      fetchPendaftaran(daerah, cabang, status, q, clamped);
+    },
+    [regTotalPages, regPage, loading, fetchPendaftaran]
+  );
+
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     const { daerah, cabang, status, q } = filtersRef.current;
@@ -353,8 +376,12 @@ export function AdminDashboardPage({
       const [st, cb, reg, stg] = await Promise.all([
         apiJson<{ ok: boolean; stats: StatsData }>("/api/admin/stats"),
         apiJson<{ ok: boolean; cabang: AdminCabang[] }>("/api/admin/cabang"),
-        apiJson<{ ok: boolean; pendaftaran: PendaftaranRow[] }>(
-          `/api/admin/pendaftaran?daerah=${encodeURIComponent(daerah)}&cabang_id=${encodeURIComponent(cabang)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`
+        apiJson<{
+          ok: boolean;
+          pendaftaran: PendaftaranRow[];
+          pagination?: { page: number; limit: number; total: number; total_pages: number };
+        }>(
+          `/api/admin/pendaftaran?daerah=${encodeURIComponent(daerah)}&cabang_id=${encodeURIComponent(cabang)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}&page=${regPage}&limit=${PAGE_SIZE}`
         ),
         apiJson<{
           ok: boolean;
@@ -379,7 +406,10 @@ export function AdminDashboardPage({
       setStats(st.stats);
       setCabangList(cb.cabang);
       setRegList(reg.pendaftaran);
-      if (!daerah && !cabang && !status && !q) {
+      setRegPage(reg.pagination?.page ?? regPage);
+      setRegTotal(reg.pagination?.total ?? reg.pendaftaran.length);
+      setRegTotalPages(reg.pagination?.total_pages ?? 1);
+      if (!daerah && !cabang && !status && !q && (reg.pagination?.page ?? regPage) === 1) {
         setAllRegSnapshot(reg.pendaftaran);
       }
       judulAcaraRef.current = stg.settings.judul_acara;
@@ -429,7 +459,8 @@ export function AdminDashboardPage({
       return;
     }
     if (!hasLoadedOnceRef.current) return;
-    fetchPendaftaran(filterDaerah, filterCabang, filterStatus, debouncedSearch);
+    setRegPage(1);
+    fetchPendaftaran(filterDaerah, filterCabang, filterStatus, debouncedSearch, 1);
   }, [filterDaerah, filterCabang, filterStatus, debouncedSearch, fetchPendaftaran]);
 
   async function openDetail(id: number) {
@@ -656,6 +687,13 @@ export function AdminDashboardPage({
           cabangList={cabangList}
           regList={regList}
           allRegSnapshot={allRegSnapshot}
+          pagination={{
+            page: regPage,
+            limit: PAGE_SIZE,
+            total: regTotal,
+            totalPages: regTotalPages,
+            onPageChange: handlePageChange,
+          }}
           loading={loading}
           filterDaerah={filterDaerah}
           setFilterDaerah={setFilterDaerah}
@@ -1141,6 +1179,48 @@ export function AdminDashboardPage({
                   </table>
                 )}
               </div>
+
+              {!loading && regTotal > 0 && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
+                  <span className="tabular-nums">
+                    Menampilkan{" "}
+                    <strong className="font-medium text-foreground">
+                      {(regPage - 1) * PAGE_SIZE + 1}–
+                      {Math.min(regPage * PAGE_SIZE, regTotal)}
+                    </strong>{" "}
+                    dari{" "}
+                    <strong className="font-medium text-foreground">{regTotal}</strong>{" "}
+                    pendaftaran
+                  </span>
+                  {regTotalPages > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <RippleButton
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={regPage <= 1}
+                        onClick={() => handlePageChange(regPage - 1)}
+                      >
+                        <ChevronLeft className="size-3.5" /> Sebelumnya
+                        <RippleButtonRipples />
+                      </RippleButton>
+                      <span className="px-2 font-medium text-foreground tabular-nums">
+                        {regPage} / {regTotalPages}
+                      </span>
+                      <RippleButton
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={regPage >= regTotalPages}
+                        onClick={() => handlePageChange(regPage + 1)}
+                      >
+                        Berikutnya <ChevronRight className="size-3.5" />
+                        <RippleButtonRipples />
+                      </RippleButton>
+                    </div>
+                  )}
+                </div>
+              )}
             </motion.section>
           )}
 
