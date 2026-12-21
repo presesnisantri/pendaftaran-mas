@@ -251,6 +251,10 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
   const [selectedCabangId, setSelectedCabangId] = React.useState<number>(0);
   const [selectedKategoriPilihan, setSelectedKategoriPilihan] = React.useState("");
+  const selectedCabangIdRef = React.useRef<number>(0);
+  const selectedKategoriRef = React.useRef("");
+  selectedCabangIdRef.current = selectedCabangId;
+  selectedKategoriRef.current = selectedKategoriPilihan;
   const [namaTim, setNamaTim] = React.useState("");
   const [members, setMembers] = React.useState<MemberDraft[]>([emptyMember()]);
   const [kkFile, setKkFile] = React.useState<File | null>(null);
@@ -267,6 +271,12 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   const [successData, setSuccessData] = React.useState<{
     kode_pendaftaran: string;
     cetak_kartu_aktif: boolean;
+    daerah: string;
+    cabang_nama: string;
+    kategori_pilihan: string;
+    nama_tim: string;
+    peserta_utama: string;
+    jumlah_peserta: number;
   } | null>(null);
 
   React.useEffect(() => {
@@ -303,22 +313,27 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         }
       }
       if (res.cabang.length > 0) {
-        setSelectedCabangId((prevId) => {
-          const stillExists = res.cabang.find((c) => c.id === prevId);
-          const target = stillExists ?? res.cabang[0];
-          setSelectedKategoriPilihan((prevKat) =>
-            target.available_kategori.includes(prevKat) ? prevKat : (target.available_kategori[0] ?? "")
-          );
-          const maxCount = target.kategori === "tim" ? target.max_anggota : 1;
-          setMembers((prevMembers) => {
-            const next = prevMembers.slice(0, maxCount);
-            if (next.length === 0) next.push(emptyMember());
-            return next;
-          });
-          return target.id;
+        const stillExists = res.cabang.find((c) => c.id === selectedCabangIdRef.current);
+        const target = stillExists ?? res.cabang[0];
+        const nextKategori = target.available_kategori.includes(selectedKategoriRef.current)
+          ? selectedKategoriRef.current
+          : (target.available_kategori[0] ?? "");
+        const maxCount = target.kategori === "tim" ? target.max_anggota : 1;
+
+        setSelectedCabangId(target.id);
+        setSelectedKategoriPilihan(nextKategori);
+        if (target.kategori !== "tim" || target.nama_tim_aktif !== 1) {
+          setNamaTim("");
+        }
+        setMembers((prevMembers) => {
+          const next = prevMembers.slice(0, maxCount);
+          if (next.length === 0) next.push(emptyMember());
+          return next;
         });
       } else {
         setSelectedCabangId(0);
+        setSelectedKategoriPilihan("");
+        setNamaTim("");
       }
     } catch (err) {
       setConfigError(err instanceof Error ? err.message : "Gagal memuat konfigurasi.");
@@ -583,6 +598,19 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         fd.append("naskah", naskahFile);
       }
 
+      const submittedNamaTim =
+        selectedCabang.kategori === "tim" && selectedCabang.nama_tim_aktif === 1
+          ? namaTim.trim()
+          : "";
+      const submittedSummary = {
+        daerah: selectedDaerah,
+        cabang_nama: selectedCabang.nama,
+        kategori_pilihan: selectedKategoriPilihan,
+        nama_tim: submittedNamaTim,
+        peserta_utama: members[0]?.nama.trim() || "-",
+        jumlah_peserta: members.length,
+      };
+
       const res = await apiJson<{
         ok: boolean;
         kode_pendaftaran: string;
@@ -595,6 +623,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
       setSuccessData({
         kode_pendaftaran: res.kode_pendaftaran,
         cetak_kartu_aktif: res.cetak_kartu_aktif,
+        ...submittedSummary,
       });
       void loadConfig(selectedDaerah);
     } catch (err) {
@@ -836,7 +865,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                         <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                           <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Daerah</span>
                           <span className="text-right text-[16px] font-medium">
-                            Asrama {selectedDaerah}
+                            Asrama {successData.daerah}
                           </span>
                         </div>
                         <div className={PUBLIC_DIVIDER} aria-hidden="true" />
@@ -845,27 +874,27 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                         <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                           <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Cabang Lomba</span>
                           <span className="text-right text-[16px] font-medium">
-                            {selectedCabang?.nama ?? "-"}
+                            {successData.cabang_nama}
                           </span>
                         </div>
                         <div className={PUBLIC_DIVIDER} aria-hidden="true" />
                       </li>
-                      {selectedKategoriPilihan && (
+                      {successData.kategori_pilihan && (
                         <li>
                           <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                             <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Kategori</span>
                             <span className="text-right text-[16px] font-medium">
-                              {selectedKategoriPilihan}
+                              {successData.kategori_pilihan}
                             </span>
                           </div>
                           <div className={PUBLIC_DIVIDER} aria-hidden="true" />
                         </li>
                       )}
-                      {namaTim.trim() && (
+                      {successData.nama_tim && (
                         <li>
                           <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                             <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Nama Tim</span>
-                            <span className="text-right text-[16px] font-medium">{namaTim}</span>
+                            <span className="text-right text-[16px] font-medium">{successData.nama_tim}</span>
                           </div>
                           <div className={PUBLIC_DIVIDER} aria-hidden="true" />
                         </li>
@@ -874,8 +903,8 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                         <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
                           <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Peserta</span>
                           <span className="text-right text-[16px] font-medium">
-                            {members[0]?.nama || "-"}
-                            {members.length > 1 ? ` (+${members.length - 1})` : ""}
+                            {successData.peserta_utama}
+                            {successData.jumlah_peserta > 1 ? ` (+${successData.jumlah_peserta - 1})` : ""}
                           </span>
                         </div>
                         <div className={PUBLIC_DIVIDER} aria-hidden="true" />
