@@ -263,6 +263,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
+  const [isReviewing, setIsReviewing] = React.useState(false);
   const [copiedCode, setCopiedCode] = React.useState(false);
   const [lookupNis, setLookupNis] = React.useState("");
   const [lookupLoading, setLookupLoading] = React.useState(false);
@@ -348,6 +349,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
   function resetFormFields() {
     setSubmitError("");
+    setIsReviewing(false);
     setCopiedCode(false);
     setNamaTim("");
     setMembers((prev) => {
@@ -366,6 +368,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   function handleSelectDaerah(daerah: DaerahCode) {
     setSelectedDaerah(daerah);
     setSubmitError("");
+    setIsReviewing(false);
     setSuccessData(null);
     setMembers([emptyMember()]);
     try {
@@ -378,6 +381,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   function handleResetDaerah() {
     setSelectedDaerah(null);
     setSubmitError("");
+    setIsReviewing(false);
     setLookupError("");
     setSuccessData(null);
     try {
@@ -540,25 +544,46 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedCabang || !selectedDaerah || submitting) return;
+  function validateForm(): string | null {
+    if (!selectedCabang || !selectedDaerah) return "Data cabang atau daerah belum lengkap.";
 
     for (let i = 0; i < members.length; i++) {
       if (!isValidAsramaForDaerah(members[i].asrama, selectedDaerah)) {
-        setSubmitError(
-          `Asrama / Kamar peserta ke-${i + 1} harus diawali kode Daerah ${selectedDaerah} (contoh: ${selectedDaerah}-1, ${selectedDaerah} 2, ${selectedDaerah}01).`
-        );
-        return;
+        return `Asrama / Kamar peserta ke-${i + 1} harus diawali kode Daerah ${selectedDaerah} (contoh: ${selectedDaerah}-1, ${selectedDaerah} 2, ${selectedDaerah}01).`;
       }
       if (selectedCabang.peran_anggota_list.length > 0 && !members[i].peran) {
-        setSubmitError(`Pilih kategori / peran untuk peserta ke-${i + 1}.`);
-        return;
+        return `Pilih kategori / peran untuk peserta ke-${i + 1}.`;
       }
     }
 
     if (selectedCabang.available_kategori.length > 0 && !selectedKategoriPilihan) {
-      setSubmitError(`Pilih kategori untuk cabang ${selectedCabang.nama}.`);
+      return `Pilih kategori untuk cabang ${selectedCabang.nama}.`;
+    }
+
+    return null;
+  }
+
+  function handleReviewSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedCabang || !selectedDaerah || submitting) return;
+
+    const validationError = validateForm();
+    if (validationError) {
+      setSubmitError(validationError);
+      return;
+    }
+
+    setSubmitError("");
+    setIsReviewing(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function submitRegistration() {
+    if (!selectedCabang || !selectedDaerah || submitting) return;
+
+    const validationError = validateForm();
+    if (validationError) {
+      setSubmitError(validationError);
       return;
     }
 
@@ -620,6 +645,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         body: fd,
       });
 
+      setIsReviewing(false);
       setSuccessData({
         kode_pendaftaran: res.kode_pendaftaran,
         cetak_kartu_aktif: res.cetak_kartu_aktif,
@@ -749,11 +775,20 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
               <div className="mx-auto grid max-w-[520px] grid-cols-3 items-center px-2 py-2 min-h-[52px]">
                 <button
                   type="button"
-                  onClick={handleResetDaerah}
-                  className="inline-flex min-h-[40px] items-center gap-0.5 justify-self-start rounded-lg px-2 text-[16px] font-medium text-[#15803D] transition-transform duration-150 ease-out active:scale-[0.97] active:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D] dark:text-[#4ADE80]"
+                  onClick={() => {
+                    if (isReviewing) {
+                      setIsReviewing(false);
+                      setSubmitError("");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    } else {
+                      handleResetDaerah();
+                    }
+                  }}
+                  disabled={submitting}
+                  className="inline-flex min-h-[40px] items-center gap-0.5 justify-self-start rounded-lg px-2 text-[16px] font-medium text-[#15803D] transition-transform duration-150 ease-out active:scale-[0.97] active:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D] disabled:opacity-50 dark:text-[#4ADE80]"
                 >
                   <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>Daerah</span>
+                  <span>{isReviewing ? "Form" : "Daerah"}</span>
                 </button>
 
                 <span
@@ -1166,13 +1201,265 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                   <RippleButtonRipples />
                 </RippleButton>
               </motion.div>
+            ) : isReviewing && selectedCabang ? (
+              <motion.div
+                key={`view-review-${selectedDaerah}`}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0, transition: VIEW_TRANSITION }}
+                exit={{ opacity: 0, y: -6, transition: VIEW_EXIT }}
+                className="space-y-5"
+              >
+                <section className="space-y-1 px-1">
+                  <h1 className="text-[22px] font-bold tracking-[-0.02em] text-black dark:text-[#F5F5F5]">
+                    Tinjau Data Pendaftaran
+                  </h1>
+                  <p className={`text-[14px] leading-relaxed ${PUBLIC_MUTED_TEXT}`}>
+                    Periksa kembali seluruh data sebelum dikirim.
+                  </p>
+                </section>
+
+                {/* Info Lomba */}
+                <section aria-label="Informasi Lomba" className="space-y-2">
+                  <h2 className={`px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}>
+                    Informasi Lomba
+                  </h2>
+                  <div className={PUBLIC_GROUP_CARD}>
+                    <ul>
+                      <li>
+                        <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                          <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Daerah</span>
+                          <span className="text-right text-[15px] font-medium text-black dark:text-[#F5F5F5]">
+                            Asrama {selectedDaerah}
+                          </span>
+                        </div>
+                        <div className={PUBLIC_DIVIDER} aria-hidden="true" />
+                      </li>
+                      <li>
+                        <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                          <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Cabang Lomba</span>
+                          <span className="text-right text-[15px] font-medium text-black dark:text-[#F5F5F5]">
+                            {selectedCabang.nama}
+                          </span>
+                        </div>
+                        {(selectedKategoriPilihan ||
+                          (selectedCabang.kategori === "tim" &&
+                            selectedCabang.nama_tim_aktif === 1 &&
+                            namaTim.trim())) && (
+                          <div className={PUBLIC_DIVIDER} aria-hidden="true" />
+                        )}
+                      </li>
+                      {selectedKategoriPilihan && (
+                        <li>
+                          <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                            <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Kategori</span>
+                            <span className="text-right text-[15px] font-medium text-black dark:text-[#F5F5F5]">
+                              {selectedKategoriPilihan}
+                            </span>
+                          </div>
+                          {selectedCabang.kategori === "tim" &&
+                            selectedCabang.nama_tim_aktif === 1 &&
+                            namaTim.trim() && (
+                              <div className={PUBLIC_DIVIDER} aria-hidden="true" />
+                            )}
+                        </li>
+                      )}
+                      {selectedCabang.kategori === "tim" &&
+                        selectedCabang.nama_tim_aktif === 1 &&
+                        namaTim.trim() && (
+                          <li>
+                            <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
+                              <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Nama Tim</span>
+                              <span className="text-right text-[15px] font-medium text-black dark:text-[#F5F5F5]">
+                                {namaTim.trim()}
+                              </span>
+                            </div>
+                          </li>
+                        )}
+                    </ul>
+                  </div>
+                </section>
+
+                {/* Daftar Peserta */}
+                <section aria-label="Daftar Peserta" className="space-y-2">
+                  <h2 className={`px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}>
+                    {members.length > 1 ? `Daftar Peserta (${members.length})` : "Data Peserta"}
+                  </h2>
+                  <div className={PUBLIC_GROUP_CARD}>
+                    <ul>
+                      {members.map((m, idx) => (
+                        <li key={`review-member-${idx}`}>
+                          <div className="space-y-1.5 px-4 py-3.5">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-[15px] font-semibold text-black dark:text-[#F5F5F5]">
+                                  {members.length > 1 ? `${idx + 1}. ` : ""}
+                                  {m.nama.trim()}
+                                </p>
+                                <p className={`mt-0.5 text-[13px] ${PUBLIC_MUTED_TEXT}`}>
+                                  {m.asrama.trim()}
+                                  {m.nis.trim() ? ` · NIS ${m.nis.trim()}` : ""}
+                                </p>
+                              </div>
+                              {m.peran.trim() && (
+                                <span className="shrink-0 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
+                                  {m.peran.trim()}
+                                </span>
+                              )}
+                            </div>
+                            {m.ktsFile ? (
+                              <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                Foto KTS terlampir ({formatFileSize(m.ktsFile.size)})
+                              </p>
+                            ) : m.ktsVerified ? (
+                              <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                Terverifikasi via data KTS
+                              </p>
+                            ) : null}
+                          </div>
+                          {idx < members.length - 1 && (
+                            <div className={PUBLIC_DIVIDER} aria-hidden="true" />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+
+                {/* Berkas */}
+                {((selectedCabang.wajib_kk === 1 && kkFile) ||
+                  (selectedCabang.wajib_naskah === 1 && naskahFile)) && (
+                  <section aria-label="Berkas Terlampir" className="space-y-2">
+                    <h2 className={`px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}>
+                      Berkas yang Akan Diunggah
+                    </h2>
+                    <div className={PUBLIC_GROUP_CARD}>
+                      <ul>
+                        {selectedCabang.wajib_kk === 1 && kkFile && (
+                          <li>
+                            <div className="flex items-center gap-3 px-4 py-3">
+                              {kkPreview && (
+                                <img
+                                  src={kkPreview}
+                                  alt="Preview KK"
+                                  className="h-12 w-14 shrink-0 rounded-[8px] border border-[#C6C6C8]/60 object-cover dark:border-[#262626]"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[14px] font-medium text-black dark:text-[#F5F5F5]">
+                                  Foto KK
+                                </p>
+                                <p className={`truncate text-[12px] ${PUBLIC_MUTED_TEXT}`}>
+                                  {kkFile.name} · {formatFileSize(kkFile.size)}
+                                </p>
+                              </div>
+                            </div>
+                            {selectedCabang.wajib_naskah === 1 && naskahFile && (
+                              <div className={PUBLIC_DIVIDER} aria-hidden="true" />
+                            )}
+                          </li>
+                        )}
+                        {selectedCabang.wajib_naskah === 1 && naskahFile && (
+                          <li>
+                            <div className="flex items-center gap-3 px-4 py-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#E3F1E8] text-[#15803D] dark:bg-[#122D1E] dark:text-[#4ADE80]">
+                                <FileText className="h-5 w-5" aria-hidden="true" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[14px] font-medium text-black dark:text-[#F5F5F5]">
+                                  File Naskah
+                                </p>
+                                <p className={`truncate text-[12px] ${PUBLIC_MUTED_TEXT}`}>
+                                  {naskahFile.name} · {formatFileSize(naskahFile.size)}
+                                </p>
+                              </div>
+                            </div>
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  </section>
+                )}
+
+                {/* Pengingat sebelum kirim */}
+                <div
+                  role="note"
+                  className="flex items-start gap-2.5 rounded-[12px] border border-amber-600/25 bg-amber-50/90 px-3.5 py-3 text-[13px] leading-relaxed text-amber-950 dark:border-amber-400/25 dark:bg-amber-950/40 dark:text-amber-200"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <span>
+                    Pastikan semua data sudah benar. Setelah dikirim, perubahan hanya bisa dilakukan dengan menghubungi panitia.
+                  </span>
+                </div>
+
+                {/* Bottom Sticky Action Bar */}
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0, transition: VIEW_TRANSITION }}
+                  exit={{ opacity: 0, y: 10, transition: VIEW_EXIT }}
+                  className="fixed inset-x-0 bottom-0 z-20 border-t border-[#C6C6C8]/70 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-[#262626] dark:bg-[#0A0A0A]"
+                >
+                  <div className="mx-auto max-w-[520px]">
+                    <AnimatePresence initial={false}>
+                      {submitError && (
+                        <motion.div
+                          key="review-submit-error"
+                          role="alert"
+                          aria-live="assertive"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0, transition: ITEM_TRANSITION }}
+                          exit={{ opacity: 0, y: 4, transition: VIEW_EXIT }}
+                          className="mb-2.5 flex items-start gap-2 rounded-[10px] border border-[#FF3B30]/30 bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-900 dark:border-red-400/30 dark:bg-red-950/60 dark:text-red-200"
+                        >
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF3B30]" aria-hidden="true" />
+                          <span>{submitError}</span>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    <div className="grid grid-cols-5 gap-2.5">
+                      <RippleButton
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setIsReviewing(false);
+                          setSubmitError("");
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="col-span-2 h-12 min-h-[48px] rounded-[12px] bg-[#E3F1E8] text-[15px] font-semibold text-[#166534] hover:bg-[#d4eadb] active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#15803D] focus-visible:ring-offset-2 dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#193b28]"
+                      >
+                        Ubah Data
+                        <RippleButtonRipples />
+                      </RippleButton>
+
+                      <RippleButton
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void submitRegistration()}
+                        className="col-span-3 h-12 min-h-[48px] rounded-[12px] bg-[#15803D] text-[15px] font-semibold text-white hover:bg-[#166534] active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#15803D] focus-visible:ring-offset-2 dark:bg-[#16A34A] dark:text-white dark:hover:bg-[#15803D]"
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            Mengirim...
+                          </>
+                        ) : (
+                          "Kirim Pendaftaran"
+                        )}
+                        <RippleButtonRipples />
+                      </RippleButton>
+                    </div>
+                  </div>
+                </motion.div>
+              </motion.div>
             ) : (
               <motion.form
                 key={`view-form-${selectedDaerah}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0, transition: VIEW_TRANSITION }}
                 exit={{ opacity: 0, y: -6, transition: VIEW_EXIT }}
-                onSubmit={handleSubmit}
+                onSubmit={handleReviewSubmit}
                 className="space-y-6"
               >
                 {/* Bagian 1: Cabang Lomba */}
@@ -1746,14 +2033,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                       disabled={submitting}
                       className="h-12 min-h-[48px] w-full rounded-[12px] bg-[#15803D] text-[16px] font-semibold text-white hover:bg-[#166534] active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#15803D] focus-visible:ring-offset-2 dark:bg-[#16A34A] dark:text-white dark:hover:bg-[#15803D]"
                     >
-                      {submitting ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                          Mengirim...
-                        </>
-                      ) : (
-                        "Kirim Pendaftaran"
-                      )}
+                      Periksa Data
                       <RippleButtonRipples />
                     </RippleButton>
                   </div>
