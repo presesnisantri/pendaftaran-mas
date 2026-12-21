@@ -93,11 +93,11 @@ export async function uploadToGDrive(
   };
 }
 
-export async function deleteFromGDrive(env: Env, fileId: string): Promise<void> {
-  if (!fileId) return;
+export async function deleteFromGDrive(env: Env, fileId: string): Promise<boolean> {
+  if (!fileId) return false;
   try {
     const { webhookUrl, secret } = ensureGDriveConfig(env);
-    await fetch(webhookUrl, {
+    const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -106,8 +106,31 @@ export async function deleteFromGDrive(env: Env, fileId: string): Promise<void> 
         fileId,
       }),
     });
-  } catch {
-    // Abaikan error hapus Drive agar penghapusan record D1 tetap konsisten
+
+    if (!res.ok) {
+      console.warn(`[gdrive] Gagal menghapus file ${fileId} (HTTP ${res.status}).`);
+      return false;
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+
+    if (!data?.ok) {
+      console.warn(
+        `[gdrive] Respon hapus file ${fileId} tidak sukses: ${data?.error || "unknown error"}.`
+      );
+      return false;
+    }
+
+    return true;
+  } catch (err) {
+    console.warn(
+      `[gdrive] Error saat menghapus file ${fileId}:`,
+      err instanceof Error ? err.message : err
+    );
+    return false;
   }
 }
 

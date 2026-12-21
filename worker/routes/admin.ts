@@ -22,6 +22,11 @@ import {
   toSlug,
 } from "../lib/security";
 import { deleteFromGDrive, downloadFromGDrive } from "../lib/gdrive";
+import {
+  applyRegistrationUpdate,
+  generateRevisionToken,
+  RegistrationUpdateError,
+} from "../lib/registration-update";
 
 export const adminRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -394,6 +399,9 @@ adminRoutes.get("/pendaftaran", async (c) => {
   if (["terdaftar", "terverifikasi", "ditolak"].includes(status)) {
     conditions.push("p.status = ?");
     params.push(status);
+  } else if (status === "menunggu_revisi") {
+    conditions.push("p.revisi_token_hash IS NOT NULL AND p.revisi_expires_at > ?");
+    params.push(Date.now());
   }
   if (q) {
     conditions.push(
@@ -421,7 +429,12 @@ adminRoutes.get("/pendaftaran", async (c) => {
   const offset = (page - 1) * limit;
 
   const sql = `
-    SELECT p.*, c.nama AS cabang_nama, c.kategori, c.kategori_peserta, c.wajib_kk, c.wajib_naskah,
+    SELECT p.id, p.kode_pendaftaran, p.daerah, p.cabang_id, p.kategori_pilihan, p.nama_tim,
+           p.nama_utama, p.asrama_utama, p.nis_utama,
+           p.kk_file_id, p.kk_drive_url, p.naskah_file_id, p.naskah_drive_url, p.naskah_nama_file,
+           p.status, p.catatan_admin, p.created_at, p.updated_at,
+           p.revisi_expires_at, p.revisi_catatan,
+           c.nama AS cabang_nama, c.kategori, c.kategori_peserta, c.wajib_kk, c.wajib_naskah,
            (SELECT COUNT(*) FROM peserta_anggota a WHERE a.pendaftaran_id = p.id) AS jumlah_anggota
     FROM pendaftaran p
     JOIN cabang_lomba c ON c.id = p.cabang_id
@@ -450,7 +463,14 @@ adminRoutes.get("/pendaftaran/:id", async (c) => {
   }
 
   const row = await c.env.DB.prepare(
-    `SELECT p.*, c.nama AS cabang_nama, c.kategori, c.kategori_peserta, c.wajib_kk, c.wajib_naskah
+    `SELECT p.id, p.kode_pendaftaran, p.daerah, p.cabang_id, p.kategori_pilihan, p.nama_tim,
+            p.nama_utama, p.asrama_utama, p.nis_utama,
+            p.kk_file_id, p.kk_drive_url, p.naskah_file_id, p.naskah_drive_url, p.naskah_nama_file,
+            p.status, p.catatan_admin, p.created_at, p.updated_at,
+            p.revisi_expires_at, p.revisi_catatan,
+            c.nama AS cabang_nama, c.slug, c.kategori, c.kategori_peserta,
+            c.kategori_opsi, c.peran_anggota_opsi, c.nama_tim_aktif, c.batas_daerah,
+            c.wajib_kk, c.wajib_naskah
      FROM pendaftaran p
      JOIN cabang_lomba c ON c.id = p.cabang_id
      WHERE p.id = ?`
@@ -469,6 +489,104 @@ adminRoutes.get("/pendaftaran/:id", async (c) => {
     .all();
 
   return c.json({ ok: true, pendaftaran: row, anggota });
+});
+
+adminRoutes.put("/pendaftaran/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  let formData: FormData;
+  try {
+    formData = await c.req.formData();
+  } catch {
+    return c.json({ ok: false, error: "Payload harus berupa multipart/form-data." }, 400);
+  }
+
+  try {
+    const result = await applyRegistrationUpdate(c.env, {
+      pendaftaranId: id,
+      formData,
+      mode: "admin",
+    });
+    return c.json({ ok: true, ...result });
+  } catch (err) {
+    if (err instanceof RegistrationUpdateError) {
+      return c.json({ ok: false, error: err.message }, err.status as 400 | 404 | 409 | 410 | 500);
+    }
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : "Gagal memperbarui pendaftaran." },
+      500
+    );
+  }
+});
+
+adminRoutes.post("/pendaftaran/:id/revisi-link", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  const row = await c.env.DB.prepare(
+    `SELECT p.id, p.kode_pendaftaran, c.slug
+     FROM pendaftaran p
+     JOIN cabang_lomba c ON c.id = p.cabang_id
+     WHERE p.id = ?`
+  )
+    .bind(id)
+    .first<{ id: number; kode_pendaftaran: string; slug: string }>();
+
+  if (!row) {
+    return c.json({ ok: false, error: "Data pendaftaran tidak ditemukan." }, 404);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const rawHours = Number(body?.expires_hours);
+  const expiresHours = Number.isFinite(rawHours)
+    ? Math.max(1, Math.min(168, Math.floor(rawHours)))
+    : 24;
+  const catatan = cleanText(body?.catatan, 300);
+
+  const { token, tokenHash } = await generateRevisionToken();
+  const expiresAt = Date.now() + expiresHours * 60 * 60 * 1000;
+
+  await c.env.DB.prepare(
+    `UPDATE pendaftaran
+     SET revisi_token_hash = ?, revisi_expires_at = ?, revisi_catatan = ?
+     WHERE id = ?`
+  )
+    .bind(tokenHash, expiresAt, catatan, id)
+    .run();
+
+  const slug = row.slug || "lomba";
+  const url = `/revisi/${slug}/${token}`;
+
+  return c.json({
+    ok: true,
+    token,
+    url,
+    expires_at: expiresAt,
+    expires_hours: expiresHours,
+    catatan,
+  });
+});
+
+adminRoutes.delete("/pendaftaran/:id/revisi-link", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  await c.env.DB.prepare(
+    `UPDATE pendaftaran
+     SET revisi_token_hash = NULL, revisi_expires_at = NULL, revisi_catatan = ''
+     WHERE id = ?`
+  )
+    .bind(id)
+    .run();
+
+  return c.json({ ok: true });
 });
 
 adminRoutes.patch("/pendaftaran/:id", async (c) => {

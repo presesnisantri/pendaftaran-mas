@@ -86,10 +86,15 @@ export interface PendaftaranRow {
   kode_pendaftaran: string;
   cabang_id: number;
   cabang_nama: string;
+  slug?: string;
   daerah?: string;
   kategori: "individu" | "tim";
   kategori_pilihan?: string;
   kategori_peserta?: KategoriPeserta;
+  kategori_opsi?: string;
+  peran_anggota_opsi?: string;
+  nama_tim_aktif?: number;
+  batas_daerah?: number;
   wajib_kk: number;
   wajib_naskah: number;
   nama_tim: string | null;
@@ -105,6 +110,38 @@ export interface PendaftaranRow {
   catatan_admin: string;
   jumlah_anggota?: number;
   created_at: string;
+  updated_at?: string | null;
+  revisi_expires_at?: number | null;
+  revisi_catatan?: string;
+}
+
+export interface RevisionPayload {
+  kode_pendaftaran: string;
+  daerah: string;
+  cabang_nama: string;
+  slug: string;
+  kategori: "individu" | "tim";
+  kategori_pilihan: string;
+  kategori_opsi_list: string[];
+  peran_anggota_list: string[];
+  nama_tim: string;
+  nama_tim_aktif: boolean;
+  wajib_kk: boolean;
+  wajib_naskah: boolean;
+  has_kk: boolean;
+  has_naskah: boolean;
+  naskah_nama_file: string | null;
+  revisi_catatan: string;
+  expires_at: number;
+  anggota: Array<{
+    id: number;
+    urutan: number;
+    nama: string;
+    asrama: string;
+    nis: string;
+    peran: string;
+    has_kts: boolean;
+  }>;
 }
 
 export interface AnggotaRow {

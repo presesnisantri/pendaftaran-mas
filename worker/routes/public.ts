@@ -12,6 +12,11 @@ import {
 } from "../lib/security";
 import { deleteFromGDrive, uploadToGDrive } from "../lib/gdrive";
 import { lookupSantriFromPesantren } from "../lib/santri";
+import {
+  applyRegistrationUpdate,
+  hashRevisionToken,
+  RegistrationUpdateError,
+} from "../lib/registration-update";
 
 export const publicRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -679,4 +684,162 @@ publicRoutes.get("/bukti/:kode", async (c) => {
       })),
     },
   });
+});
+
+publicRoutes.get("/revisi/:token", async (c) => {
+  const token = cleanText(c.req.param("token"), 128);
+  if (!token || !/^[A-Za-z0-9_-]{16,}$/.test(token)) {
+    return c.json({ ok: false, error: "Link revisi tidak valid atau sudah digunakan." }, 404);
+  }
+
+  const tokenHash = await hashRevisionToken(token);
+  const row = await c.env.DB.prepare(
+    `SELECT p.id, p.kode_pendaftaran, p.daerah, p.cabang_id, p.kategori_pilihan, p.nama_tim,
+            p.kk_file_id, p.naskah_file_id, p.naskah_nama_file,
+            p.status, p.revisi_expires_at, p.revisi_catatan,
+            c.nama AS cabang_nama, c.slug, c.kategori, c.kategori_opsi, c.peran_anggota_opsi,
+            c.nama_tim_aktif, c.wajib_kk, c.wajib_naskah, c.batas_daerah
+     FROM pendaftaran p
+     JOIN cabang_lomba c ON c.id = p.cabang_id
+     WHERE p.revisi_token_hash = ?`
+  )
+    .bind(tokenHash)
+    .first<{
+      id: number;
+      kode_pendaftaran: string;
+      daerah: string;
+      cabang_id: number;
+      kategori_pilihan: string;
+      nama_tim: string | null;
+      kk_file_id: string | null;
+      naskah_file_id: string | null;
+      naskah_nama_file: string | null;
+      status: string;
+      revisi_expires_at: number | null;
+      revisi_catatan: string;
+      cabang_nama: string;
+      slug: string;
+      kategori: "individu" | "tim";
+      kategori_opsi: string;
+      peran_anggota_opsi: string;
+      nama_tim_aktif: number;
+      wajib_kk: number;
+      wajib_naskah: number;
+      batas_daerah: number;
+    }>();
+
+  if (!row) {
+    return c.json({ ok: false, error: "Link revisi tidak valid atau sudah digunakan." }, 404);
+  }
+
+  if (!row.revisi_expires_at || row.revisi_expires_at < Date.now()) {
+    return c.json(
+      { ok: false, error: "Link revisi sudah kedaluwarsa. Hubungi panitia untuk meminta link baru." },
+      410
+    );
+  }
+
+  const { results: anggota } = await c.env.DB.prepare(
+    `SELECT id, urutan, nama, asrama, nis, peran, kts_file_id
+     FROM peserta_anggota
+     WHERE pendaftaran_id = ?
+     ORDER BY urutan ASC`
+  )
+    .bind(row.id)
+    .all<{
+      id: number;
+      urutan: number;
+      nama: string;
+      asrama: string;
+      nis: string;
+      peran: string;
+      kts_file_id: string;
+    }>();
+
+  const settings = await getSettingsMap(c.env.DB);
+
+  // Tidak pernah mengembalikan URL Drive atau file_id privat pada endpoint publik
+  return c.json({
+    ok: true,
+    judul_acara: settings.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
+    revisi: {
+      kode_pendaftaran: row.kode_pendaftaran,
+      daerah: row.daerah,
+      cabang_nama: row.cabang_nama,
+      slug: row.slug,
+      kategori: row.kategori,
+      kategori_pilihan: row.kategori_pilihan || "",
+      kategori_opsi_list: parseOpsiList(row.kategori_opsi),
+      peran_anggota_list: row.kategori === "tim" ? parseOpsiList(row.peran_anggota_opsi) : [],
+      nama_tim: row.nama_tim || "",
+      nama_tim_aktif: row.nama_tim_aktif === 1,
+      wajib_kk: row.wajib_kk === 1,
+      wajib_naskah: row.wajib_naskah === 1,
+      has_kk: Boolean(row.kk_file_id),
+      has_naskah: Boolean(row.naskah_file_id),
+      naskah_nama_file: row.naskah_nama_file || null,
+      revisi_catatan: row.revisi_catatan || "",
+      expires_at: row.revisi_expires_at,
+      anggota: anggota.map((a) => ({
+        id: a.id,
+        urutan: a.urutan,
+        nama: a.nama,
+        asrama: a.asrama,
+        nis: a.nis,
+        peran: a.peran || "",
+        has_kts: Boolean(a.kts_file_id),
+      })),
+    },
+  });
+});
+
+publicRoutes.post("/revisi/:token", async (c) => {
+  const token = cleanText(c.req.param("token"), 128);
+  if (!token || !/^[A-Za-z0-9_-]{16,}$/.test(token)) {
+    return c.json({ ok: false, error: "Link revisi tidak valid atau sudah digunakan." }, 404);
+  }
+
+  const tokenHash = await hashRevisionToken(token);
+  const row = await c.env.DB.prepare(
+    `SELECT id, revisi_expires_at
+     FROM pendaftaran
+     WHERE revisi_token_hash = ?`
+  )
+    .bind(tokenHash)
+    .first<{ id: number; revisi_expires_at: number | null }>();
+
+  if (!row) {
+    return c.json({ ok: false, error: "Link revisi tidak valid atau sudah digunakan." }, 404);
+  }
+  if (!row.revisi_expires_at || row.revisi_expires_at < Date.now()) {
+    return c.json(
+      { ok: false, error: "Link revisi sudah kedaluwarsa. Hubungi panitia untuk meminta link baru." },
+      410
+    );
+  }
+
+  let formData: FormData;
+  try {
+    formData = await c.req.formData();
+  } catch {
+    return c.json({ ok: false, error: "Payload harus berupa multipart/form-data." }, 400);
+  }
+
+  try {
+    const result = await applyRegistrationUpdate(c.env, {
+      pendaftaranId: row.id,
+      formData,
+      mode: "revisi",
+      expectedTokenHash: tokenHash,
+    });
+    return c.json({ ok: true, ...result });
+  } catch (err) {
+    if (err instanceof RegistrationUpdateError) {
+      return c.json({ ok: false, error: err.message }, err.status as 400 | 404 | 409 | 410 | 500);
+    }
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : "Gagal menyimpan revisi." },
+      500
+    );
+  }
 });

@@ -4,31 +4,39 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   Eye,
   FileText,
   FolderKanban,
   Home,
+  ImagePlus,
+  Link2,
   Loader2,
   LogOut,
+  MessageCircle,
   Plus,
+  Save,
   Search,
   Settings,
   Shield,
   Trash2,
   Trophy,
   Users,
+  X,
 } from "lucide-react";
 import {
   DAERAH_LIST,
   adminFileUrl,
   apiJson,
+  isValidAsramaForDaerah,
   type AdminCabang,
   type AnggotaRow,
   type PendaftaranRow,
   type WaContact,
 } from "@/lib/api";
+import { compressImageFile } from "@/lib/image-compress";
 import {
   Sidebar,
   SidebarContent,
@@ -192,12 +200,37 @@ export function AdminDashboardPage({
 
   // Detail & Media Dialog
   const [detailOpen, setDetailOpen] = React.useState(false);
+  const [detailTab, setDetailTab] = React.useState<"berkas" | "edit" | "verifikasi">("berkas");
   const [detailLoading, setDetailLoading] = React.useState(false);
   const [detailReg, setDetailReg] = React.useState<PendaftaranRow | null>(null);
   const [detailAnggota, setDetailAnggota] = React.useState<AnggotaRow[]>([]);
   const [editStatus, setEditStatus] = React.useState<"terdaftar" | "terverifikasi" | "ditolak">("terdaftar");
   const [editCatatan, setEditCatatan] = React.useState("");
   const [savingDetail, setSavingDetail] = React.useState(false);
+
+  // Admin Edit Data & Media
+  const [editDataKategori, setEditDataKategori] = React.useState("");
+  const [editDataNamaTim, setEditDataNamaTim] = React.useState("");
+  const [editDataMembers, setEditDataMembers] = React.useState<
+    Array<{ id: number; urutan: number; nama: string; asrama: string; nis: string; peran: string; kts_file_id: string }>
+  >([]);
+  const [editDataKtsFiles, setEditDataKtsFiles] = React.useState<Record<number, File | null>>({});
+  const [editDataKkFile, setEditDataKkFile] = React.useState<File | null>(null);
+  const [editDataNaskahFile, setEditDataNaskahFile] = React.useState<File | null>(null);
+  const [savingEditData, setSavingEditData] = React.useState(false);
+  const [editDataError, setEditDataError] = React.useState("");
+
+  // Link Revisi Pendaftar (Opsi C)
+  const [revCatatan, setRevCatatan] = React.useState("");
+  const [revExpiresHours, setRevExpiresHours] = React.useState(24);
+  const [creatingRevLink, setCreatingRevLink] = React.useState(false);
+  const [revokingRevLink, setRevokingRevLink] = React.useState(false);
+  const [generatedRevLink, setGeneratedRevLink] = React.useState<{
+    fullUrl: string;
+    expiresAt: number;
+    expiresHours: number;
+    catatan: string;
+  } | null>(null);
 
   // Cabang Dialog
   const [cabangDialogOpen, setCabangDialogOpen] = React.useState(false);
@@ -463,9 +496,46 @@ export function AdminDashboardPage({
     fetchPendaftaran(filterDaerah, filterCabang, filterStatus, debouncedSearch, 1);
   }, [filterDaerah, filterCabang, filterStatus, debouncedSearch, fetchPendaftaran]);
 
-  async function openDetail(id: number) {
+  function parseOpsiComma(raw?: string): string[] {
+    if (!raw) return [];
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function buildRevisionWaText(
+    reg: PendaftaranRow,
+    fullUrl: string,
+    expiresHours: number,
+    catatan: string
+  ): string {
+    const lombaLabel = reg.kategori_pilihan
+      ? `${reg.cabang_nama} (${reg.kategori_pilihan})`
+      : reg.cabang_nama;
+    const namaLabel = reg.nama_tim || reg.nama_utama;
+    const lines = [
+      "Assalamu'alaikum, silakan perbaiki data/berkas pendaftaran berikut:",
+      `• Lomba: ${lombaLabel}`,
+      `• Kode: ${reg.kode_pendaftaran}`,
+      `• Nama: ${namaLabel}`,
+    ];
+    if (catatan.trim()) {
+      lines.push(`• Catatan: ${catatan.trim()}`);
+    }
+    lines.push(`Link revisi (berlaku ${expiresHours} jam, 1x pakai):`);
+    lines.push(fullUrl);
+    return lines.join("\n");
+  }
+
+  async function openDetail(id: number, keepGeneratedLink = false) {
     setDetailOpen(true);
     setDetailLoading(true);
+    setEditDataError("");
+    if (!keepGeneratedLink) {
+      setDetailTab("berkas");
+      setGeneratedRevLink(null);
+    }
     try {
       const res = await apiJson<{
         ok: boolean;
@@ -476,11 +546,225 @@ export function AdminDashboardPage({
       setDetailAnggota(res.anggota);
       setEditStatus(res.pendaftaran.status);
       setEditCatatan(res.pendaftaran.catatan_admin || "");
+      setEditDataKategori(res.pendaftaran.kategori_pilihan || "");
+      setEditDataNamaTim(res.pendaftaran.nama_tim || "");
+      setEditDataMembers(
+        res.anggota.map((a) => ({
+          id: a.id,
+          urutan: a.urutan,
+          nama: a.nama,
+          asrama: a.asrama,
+          nis: a.nis,
+          peran: a.peran || "",
+          kts_file_id: a.kts_file_id || "",
+        }))
+      );
+      setEditDataKtsFiles({});
+      setEditDataKkFile(null);
+      setEditDataNaskahFile(null);
+      setRevCatatan(res.pendaftaran.revisi_catatan || "");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Gagal memuat detail.");
       setDetailOpen(false);
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  async function handleAdminImagePick(
+    file: File | undefined,
+    onSet: (f: File | null) => void,
+    label: string
+  ) {
+    if (!file) return;
+    setEditDataError("");
+    try {
+      const compressed = await compressImageFile(file);
+      if (compressed.size > 3 * 1024 * 1024) {
+        setEditDataError(`${label} maksimal 3 MB setelah kompresi.`);
+        return;
+      }
+      onSet(compressed);
+    } catch {
+      setEditDataError(`Gagal memproses ${label}. Pastikan berupa gambar JPG/PNG/WebP.`);
+    }
+  }
+
+  async function saveEditData() {
+    if (!detailReg) return;
+    setEditDataError("");
+
+    const daerah = detailReg.daerah || "";
+    const kategoriOpsi = parseOpsiComma(detailReg.kategori_opsi);
+    const peranOpsi =
+      detailReg.kategori === "tim" ? parseOpsiComma(detailReg.peran_anggota_opsi) : [];
+
+    if (kategoriOpsi.length > 0 && !editDataKategori) {
+      setEditDataError("Kategori lomba wajib dipilih.");
+      return;
+    }
+
+    const seenNis = new Set<string>();
+    for (let i = 0; i < editDataMembers.length; i++) {
+      const m = editDataMembers[i];
+      if (m.nama.trim().length < 2) {
+        setEditDataError(`Nama peserta ke-${i + 1} minimal 2 karakter.`);
+        return;
+      }
+      if (daerah && !isValidAsramaForDaerah(m.asrama, daerah)) {
+        setEditDataError(`Asrama peserta ke-${i + 1} harus diawali kode Daerah ${daerah}.`);
+        return;
+      }
+      if (!/^[A-Za-z0-9._-]{4,25}$/.test(m.nis.trim())) {
+        setEditDataError(`NIS peserta ke-${i + 1} tidak valid (4-25 karakter huruf/angka).`);
+        return;
+      }
+      const key = m.nis.trim().toLowerCase();
+      if (seenNis.has(key)) {
+        setEditDataError(`NIS ${m.nis.trim()} duplikat di dalam tim yang sama.`);
+        return;
+      }
+      seenNis.add(key);
+      if (peranOpsi.length > 0 && !m.peran) {
+        setEditDataError(`Peran peserta ke-${i + 1} wajib dipilih.`);
+        return;
+      }
+    }
+
+    const formData = new FormData();
+    formData.append("kategori_pilihan", editDataKategori);
+    formData.append("nama_tim", editDataNamaTim.trim());
+    formData.append(
+      "anggota",
+      JSON.stringify(
+        editDataMembers.map((m) => ({
+          id: m.id,
+          nama: m.nama.trim(),
+          asrama: m.asrama.trim(),
+          nis: m.nis.trim(),
+          peran: m.peran,
+        }))
+      )
+    );
+    editDataMembers.forEach((m, idx) => {
+      const file = editDataKtsFiles[m.id];
+      if (file) formData.append(`kts_${idx}`, file);
+    });
+    if (editDataKkFile) formData.append("kk", editDataKkFile);
+    if (editDataNaskahFile) formData.append("naskah", editDataNaskahFile);
+
+    setSavingEditData(true);
+    try {
+      const res = await apiJson<{
+        ok: boolean;
+        replaced_files: number;
+        cleanup_failed?: number;
+      }>(`/api/admin/pendaftaran/${detailReg.id}`, { method: "PUT", body: formData });
+      if (res.cleanup_failed && res.cleanup_failed > 0) {
+        notify(
+          `Data tersimpan, namun ${res.cleanup_failed} berkas lama gagal dipindahkan ke Trash Drive. Cek log server / pastikan Apps Script versi terbaru.`
+        );
+      } else {
+        notify(
+          res.replaced_files > 0
+            ? `Data & ${res.replaced_files} berkas berhasil diperbarui.`
+            : "Perubahan data peserta berhasil disimpan."
+        );
+      }
+      await Promise.all([openDetail(detailReg.id, true), loadAll()]);
+    } catch (err) {
+      setEditDataError(err instanceof Error ? err.message : "Gagal memperbarui data.");
+    } finally {
+      setSavingEditData(false);
+    }
+  }
+
+  async function handleCreateRevisionLink() {
+    if (!detailReg) return;
+    setCreatingRevLink(true);
+    try {
+      const res = await apiJson<{
+        ok: boolean;
+        token: string;
+        url: string;
+        expires_at: number;
+        expires_hours: number;
+        catatan: string;
+      }>(`/api/admin/pendaftaran/${detailReg.id}/revisi-link`, {
+        method: "POST",
+        body: JSON.stringify({
+          expires_hours: revExpiresHours,
+          catatan: revCatatan.trim(),
+        }),
+      });
+      const fullUrl = `${window.location.origin}${res.url}`;
+      setGeneratedRevLink({
+        fullUrl,
+        expiresAt: res.expires_at,
+        expiresHours: res.expires_hours,
+        catatan: res.catatan,
+      });
+      setDetailReg((prev) =>
+        prev
+          ? {
+              ...prev,
+              revisi_expires_at: res.expires_at,
+              revisi_catatan: res.catatan,
+            }
+          : prev
+      );
+      setRegList((prev) =>
+        prev.map((row) =>
+          row.id === detailReg.id
+            ? {
+                ...row,
+                revisi_expires_at: res.expires_at,
+                revisi_catatan: res.catatan,
+              }
+            : row
+        )
+      );
+      notify("Link revisi sekali pakai berhasil dibuat.");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal membuat link revisi.");
+    } finally {
+      setCreatingRevLink(false);
+    }
+  }
+
+  async function handleRevokeRevisionLink() {
+    if (!detailReg) return;
+    setRevokingRevLink(true);
+    try {
+      await apiJson(`/api/admin/pendaftaran/${detailReg.id}/revisi-link`, {
+        method: "DELETE",
+      });
+      setGeneratedRevLink(null);
+      setRevCatatan("");
+      setDetailReg((prev) =>
+        prev ? { ...prev, revisi_expires_at: null, revisi_catatan: "" } : prev
+      );
+      setRegList((prev) =>
+        prev.map((row) =>
+          row.id === detailReg.id
+            ? { ...row, revisi_expires_at: null, revisi_catatan: "" }
+            : row
+        )
+      );
+      notify("Link revisi berhasil dicabut.");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal mencabut link revisi.");
+    } finally {
+      setRevokingRevLink(false);
+    }
+  }
+
+  async function copyRevisionLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      notify("Link revisi disalin ke clipboard.");
+    } catch {
+      notify("Gagal menyalin link. Silakan salin manual.");
     }
   }
 
@@ -1080,6 +1364,7 @@ export function AdminDashboardPage({
                       { value: "terdaftar", label: "Terdaftar" },
                       { value: "terverifikasi", label: "Terverifikasi" },
                       { value: "ditolak", label: "Ditolak" },
+                      { value: "menunggu_revisi", label: "Menunggu Revisi" },
                     ]}
                   />
                 </search>
@@ -1155,13 +1440,23 @@ export function AdminDashboardPage({
                             </div>
                           </td>
                           <td className="px-4 py-3">
-                            <span
-                              className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${
-                                STATUS_BADGE[row.status] || STATUS_BADGE.terdaftar
-                              }`}
-                            >
-                              {row.status}
-                            </span>
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${
+                                  STATUS_BADGE[row.status] || STATUS_BADGE.terdaftar
+                                }`}
+                              >
+                                {row.status}
+                              </span>
+                              {row.revisi_expires_at && row.revisi_expires_at > Date.now() ? (
+                                <span
+                                  className="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                                  title="Link revisi sekali pakai sedang aktif"
+                                >
+                                  Menunggu Revisi
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right">
                             <RippleButton
@@ -1722,38 +2017,60 @@ export function AdminDashboardPage({
         <DialogContent
           className={
             isMobile
-              ? "top-auto bottom-0 left-0 right-0 flex max-h-[90dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-2xl rounded-b-none p-0"
-              : "max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+              ? "top-auto bottom-0 left-0 right-0 flex max-h-[92dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-2xl rounded-b-none p-0"
+              : "flex max-h-[92vh] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl lg:max-w-5xl"
           }
         >
           {isMobile && (
-            <div className="flex justify-center pt-3 pb-1">
+            <div className="flex shrink-0 justify-center pt-3 pb-1">
               <span className="h-1 w-10 rounded-full bg-border" />
             </div>
           )}
-          <div className={isMobile ? "flex-1 overflow-y-auto px-4 pt-2 pb-4" : ""}>
-          <DialogHeader>
-            <DialogTitle>
-              Detail Pendaftaran {detailReg?.kode_pendaftaran || ""}
-            </DialogTitle>
-            <DialogDescription>
-              {detailReg?.cabang_nama} • Terdaftar pada {detailReg?.created_at}
-            </DialogDescription>
-          </DialogHeader>
+          <div className="shrink-0 border-b px-4 pt-2 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
+            <DialogHeader className="pr-8">
+              <DialogTitle>
+                Detail Pendaftaran {detailReg?.kode_pendaftaran || ""}
+              </DialogTitle>
+              <DialogDescription>
+                {detailReg?.cabang_nama} • Terdaftar pada {detailReg?.created_at}
+              </DialogDescription>
+            </DialogHeader>
 
+            {!detailLoading && detailReg && (
+              <Tabs
+                value={detailTab}
+                onValueChange={(v) => setDetailTab(v as "berkas" | "edit" | "verifikasi")}
+                className="mt-3"
+              >
+                <TabsList className="h-10 w-full">
+                  <TabsTrigger value="berkas" className="text-xs sm:text-sm">
+                    <span className="sm:hidden">Berkas</span>
+                    <span className="hidden sm:inline">Identitas & Berkas</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="edit" className="text-xs sm:text-sm">
+                    Edit Data
+                  </TabsTrigger>
+                  <TabsTrigger value="verifikasi" className="text-xs sm:text-sm">
+                    <span className="sm:hidden">Verifikasi</span>
+                    <span className="hidden sm:inline">Verifikasi Panitia</span>
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {detailLoading || !detailReg ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="size-6 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <Tabs defaultValue="berkas" className="mt-2">
-              <TabsList className="w-full">
-                <TabsTrigger value="berkas">Identitas & Berkas</TabsTrigger>
-                <TabsTrigger value="verifikasi">Verifikasi Panitia</TabsTrigger>
-              </TabsList>
-
+            <Tabs
+              value={detailTab}
+              onValueChange={(v) => setDetailTab(v as "berkas" | "edit" | "verifikasi")}
+            >
               <TabsContents>
-                <TabsContent value="berkas" className="mt-4 space-y-5">
+                <TabsContent value="berkas" className="space-y-5">
                   {detailReg.nama_tim && (
                     <div className="rounded-lg border bg-muted/50 p-3 text-sm">
                       <span className="text-muted-foreground">Nama Tim: </span>
@@ -1927,7 +2244,322 @@ export function AdminDashboardPage({
                   )}
                 </TabsContent>
 
-                <TabsContent value="verifikasi" className="mt-4 space-y-4">
+                <TabsContent value="edit" className="space-y-4">
+                  <div className="rounded-lg border border-muted bg-muted/30 px-4 py-2.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                    Perubahan yang disimpan akan langsung mengganti data & berkas (berkas lama
+                    dipindahkan ke Trash Drive). Daerah, cabang, dan jumlah anggota tidak dapat
+                    diubah di sini.
+                  </div>
+
+                  {(() => {
+                    const kategoriOpsi = parseOpsiComma(detailReg.kategori_opsi);
+                    const peranOpsi =
+                      detailReg.kategori === "tim"
+                        ? parseOpsiComma(detailReg.peran_anggota_opsi)
+                        : [];
+                    return (
+                      <>
+                        {(kategoriOpsi.length > 0 ||
+                          (detailReg.kategori === "tim" && detailReg.nama_tim_aktif === 1)) && (
+                          <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2">
+                            {kategoriOpsi.length > 0 && (
+                              <div>
+                                <label className="block text-xs font-semibold sm:text-sm">
+                                  Kategori Lomba
+                                </label>
+                                <select
+                                  value={editDataKategori}
+                                  onChange={(e) => setEditDataKategori(e.target.value)}
+                                  className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm"
+                                >
+                                  {kategoriOpsi.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                            {detailReg.kategori === "tim" &&
+                              detailReg.nama_tim_aktif === 1 && (
+                                <div>
+                                  <label className="block text-xs font-semibold sm:text-sm">
+                                    Nama Tim / Regu
+                                  </label>
+                                  <Input
+                                    value={editDataNamaTim}
+                                    onChange={(e) => setEditDataNamaTim(e.target.value)}
+                                    placeholder="Opsional"
+                                    className="mt-1.5 h-10"
+                                  />
+                                </div>
+                              )}
+                          </div>
+                        )}
+
+                        <div
+                          className={
+                            editDataMembers.length > 1
+                              ? "grid gap-4 lg:grid-cols-2"
+                              : "space-y-4"
+                          }
+                        >
+                          {editDataMembers.map((m, idx) => {
+                            const pickedKts = editDataKtsFiles[m.id] ?? null;
+                            return (
+                              <div key={m.id} className="space-y-3 rounded-lg border p-4">
+                                <p className="text-xs font-semibold sm:text-sm">
+                                  {detailReg.kategori === "tim"
+                                    ? `Peserta ${idx + 1}`
+                                    : "Data Peserta"}
+                                </p>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                  <div className="sm:col-span-2">
+                                    <label className="block text-xs font-medium text-muted-foreground">
+                                      Nama Lengkap
+                                    </label>
+                                    <Input
+                                      value={m.nama}
+                                      onChange={(e) =>
+                                        setEditDataMembers((prev) =>
+                                          prev.map((row) =>
+                                            row.id === m.id
+                                              ? { ...row, nama: e.target.value }
+                                              : row
+                                          )
+                                        )
+                                      }
+                                      className="mt-1.5 h-10"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-medium text-muted-foreground">
+                                      Asrama / Kamar
+                                    </label>
+                                    <Input
+                                      value={m.asrama}
+                                      onChange={(e) =>
+                                        setEditDataMembers((prev) =>
+                                          prev.map((row) =>
+                                            row.id === m.id
+                                              ? { ...row, asrama: e.target.value }
+                                              : row
+                                          )
+                                        )
+                                      }
+                                      className="mt-1.5 h-10"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-medium text-muted-foreground">
+                                      NIS
+                                    </label>
+                                    <Input
+                                      value={m.nis}
+                                      onChange={(e) =>
+                                        setEditDataMembers((prev) =>
+                                          prev.map((row) =>
+                                            row.id === m.id
+                                              ? { ...row, nis: e.target.value }
+                                              : row
+                                          )
+                                        )
+                                      }
+                                      className="mt-1.5 h-10"
+                                    />
+                                  </div>
+                                  {peranOpsi.length > 0 && (
+                                    <div className="sm:col-span-2">
+                                      <label className="block text-xs font-medium text-muted-foreground">
+                                        Peran / Kategori Anggota
+                                      </label>
+                                      <select
+                                        value={m.peran}
+                                        onChange={(e) =>
+                                          setEditDataMembers((prev) =>
+                                            prev.map((row) =>
+                                              row.id === m.id
+                                                ? { ...row, peran: e.target.value }
+                                                : row
+                                            )
+                                          )
+                                        }
+                                        className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm"
+                                      >
+                                        {peranOpsi.map((p) => (
+                                          <option key={p} value={p}>
+                                            {p}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md border border-dashed px-3.5 py-2 text-xs font-medium hover:bg-muted sm:text-sm">
+                                    <ImagePlus className="size-4" />
+                                    <span>
+                                      {pickedKts ? "Ganti KTS Baru" : "Ganti Foto KTS"}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/webp"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        handleAdminImagePick(
+                                          e.target.files?.[0],
+                                          (file) =>
+                                            setEditDataKtsFiles((prev) => ({
+                                              ...prev,
+                                              [m.id]: file,
+                                            })),
+                                          `Foto KTS peserta ke-${idx + 1}`
+                                        );
+                                        e.target.value = "";
+                                      }}
+                                    />
+                                  </label>
+                                  {pickedKts ? (
+                                    <span className="inline-flex max-w-full items-center gap-1.5 rounded bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                                      <span className="truncate">{pickedKts.name}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditDataKtsFiles((prev) => ({
+                                            ...prev,
+                                            [m.id]: null,
+                                          }))
+                                        }
+                                        aria-label="Batal ganti KTS"
+                                        className="shrink-0"
+                                      >
+                                        <X className="size-3.5" />
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground">
+                                      Opsional — kosongkan jika tidak diganti
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {(detailReg.wajib_kk === 1 ||
+                          Boolean(detailReg.kk_file_id) ||
+                          detailReg.wajib_naskah === 1 ||
+                          Boolean(detailReg.naskah_file_id)) && (
+                          <div className="space-y-3 rounded-lg border p-4">
+                            <p className="text-xs font-semibold sm:text-sm">
+                              Ganti Berkas Pendukung
+                            </p>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                            {(detailReg.wajib_kk === 1 || Boolean(detailReg.kk_file_id)) && (
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md border border-dashed px-3.5 py-2 text-xs font-medium hover:bg-muted sm:text-sm">
+                                  <ImagePlus className="size-4" />
+                                  <span>
+                                    {editDataKkFile ? "Ganti KK Baru" : "Ganti Foto KK"}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      handleAdminImagePick(
+                                        e.target.files?.[0],
+                                        setEditDataKkFile,
+                                        "Foto Kartu Keluarga (KK)"
+                                      );
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                                {editDataKkFile ? (
+                                  <span className="inline-flex max-w-full items-center gap-1.5 rounded bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                                    <span className="truncate">{editDataKkFile.name}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditDataKkFile(null)}
+                                      aria-label="Batal ganti KK"
+                                      className="shrink-0"
+                                    >
+                                      <X className="size-3.5" />
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    KK saat ini dipertahankan
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {(detailReg.wajib_naskah === 1 ||
+                              Boolean(detailReg.naskah_file_id)) && (
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md border border-dashed px-3.5 py-2 text-xs font-medium hover:bg-muted sm:text-sm">
+                                  <FileText className="size-4" />
+                                  <span>
+                                    {editDataNaskahFile
+                                      ? "Ganti Naskah Baru"
+                                      : "Ganti File Naskah"}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) {
+                                        if (f.size > 8 * 1024 * 1024) {
+                                          setEditDataError("File naskah maksimal 8 MB.");
+                                        } else {
+                                          setEditDataError("");
+                                          setEditDataNaskahFile(f);
+                                        }
+                                      }
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                                {editDataNaskahFile ? (
+                                  <span className="inline-flex max-w-full items-center gap-1.5 rounded bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                                    <span className="truncate">{editDataNaskahFile.name}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditDataNaskahFile(null)}
+                                      aria-label="Batal ganti naskah"
+                                      className="shrink-0"
+                                    >
+                                      <X className="size-3.5" />
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    {detailReg.naskah_nama_file || "Naskah saat ini dipertahankan"}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            </div>
+                          </div>
+                        )}
+
+                        {editDataError && (
+                          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive sm:text-sm">
+                            {editDataError}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </TabsContent>
+
+                <TabsContent value="verifikasi" className="space-y-4">
                   <div className="grid gap-4 rounded-lg border bg-muted/30 p-4">
                     <div>
                       <label htmlFor="edit_status" className="block text-xs font-semibold">
@@ -1961,6 +2593,138 @@ export function AdminDashboardPage({
                       />
                     </div>
                   </div>
+
+                  {/* Link Revisi Pendaftar (Opsi C) */}
+                  <div className="space-y-3 rounded-lg border p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                          <Link2 className="size-3.5 text-primary" />
+                          Link Revisi Pendaftar (1x Pakai)
+                        </h3>
+                        <p className="text-[11px] text-muted-foreground">
+                          Kirim link sementara agar pendaftar memperbaiki data atau file sendiri.
+                        </p>
+                      </div>
+                      {detailReg.revisi_expires_at && detailReg.revisi_expires_at > Date.now() && (
+                        <button
+                          type="button"
+                          onClick={handleRevokeRevisionLink}
+                          disabled={revokingRevLink}
+                          className="rounded-md border border-destructive/30 px-2.5 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        >
+                          {revokingRevLink ? "Mencabut..." : "Cabut Link"}
+                        </button>
+                      )}
+                    </div>
+
+                    {detailReg.revisi_expires_at && detailReg.revisi_expires_at > Date.now() && (
+                      <p className="rounded bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+                        Link aktif berlaku hingga{" "}
+                        <strong>
+                          {new Intl.DateTimeFormat("id-ID", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          }).format(new Date(detailReg.revisi_expires_at))}
+                        </strong>
+                        . Membuat link baru akan menggantikan link sebelumnya.
+                      </p>
+                    )}
+
+                    <div className="grid gap-2.5 sm:grid-cols-[1fr_130px]">
+                      <div>
+                        <label
+                          htmlFor="rev_catatan_admin"
+                          className="block text-[11px] font-medium text-muted-foreground"
+                        >
+                          Catatan Revisi (tampil ke pendaftar)
+                        </label>
+                        <Input
+                          id="rev_catatan_admin"
+                          value={revCatatan}
+                          onChange={(e) => setRevCatatan(e.target.value)}
+                          placeholder="Contoh: Foto KTS buram, mohon foto ulang."
+                          className="mt-1 h-9"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="rev_hours"
+                          className="block text-[11px] font-medium text-muted-foreground"
+                        >
+                          Masa Berlaku
+                        </label>
+                        <select
+                          id="rev_hours"
+                          value={revExpiresHours}
+                          onChange={(e) => setRevExpiresHours(Number(e.target.value))}
+                          className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+                        >
+                          <option value={12}>12 Jam</option>
+                          <option value={24}>24 Jam</option>
+                          <option value={72}>72 Jam</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <RippleButton
+                      type="button"
+                      variant="outline"
+                      onClick={handleCreateRevisionLink}
+                      disabled={creatingRevLink}
+                      className="w-full"
+                    >
+                      {creatingRevLink ? (
+                        <>
+                          <Loader2 className="size-4 animate-spin" /> Membuat Link...
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="size-4" /> Buat Link Revisi
+                        </>
+                      )}
+                      <RippleButtonRipples />
+                    </RippleButton>
+
+                    {generatedRevLink && (
+                      <div className="space-y-2 rounded-md border border-primary/25 bg-primary/5 p-3">
+                        <p className="text-[11px] font-medium text-primary">
+                          Salin atau kirim sekarang (link hanya ditampilkan sekali):
+                        </p>
+                        <Input
+                          readOnly
+                          value={generatedRevLink.fullUrl}
+                          className="h-8 bg-background font-mono text-[11px]"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <RippleButton
+                            type="button"
+                            variant="outline"
+                            onClick={() => copyRevisionLink(generatedRevLink.fullUrl)}
+                            className="h-9 text-xs"
+                          >
+                            <Copy className="size-3.5" /> Salin Link
+                            <RippleButtonRipples />
+                          </RippleButton>
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(
+                              buildRevisionWaText(
+                                detailReg,
+                                generatedRevLink.fullUrl,
+                                generatedRevLink.expiresHours,
+                                generatedRevLink.catatan
+                              )
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                          >
+                            <MessageCircle className="size-3.5" /> Kirim via WA
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </TabsContent>
               </TabsContents>
             </Tabs>
@@ -1968,15 +2732,34 @@ export function AdminDashboardPage({
 
           </div>
           {isMobile ? (
-            <div className="sticky bottom-0 z-20 flex flex-col gap-2 border-t bg-card px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-              <RippleButton
-                onClick={saveDetail}
-                disabled={savingDetail}
-                className="min-h-[44px] w-full"
-              >
-                {savingDetail ? "Menyimpan..." : "Simpan Verifikasi"}
-                <RippleButtonRipples />
-              </RippleButton>
+            <div className="shrink-0 flex flex-col gap-2 border-t bg-card px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              {detailTab === "edit" ? (
+                <RippleButton
+                  onClick={saveEditData}
+                  disabled={savingEditData || !detailReg}
+                  className="min-h-[44px] w-full"
+                >
+                  {savingEditData ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" /> Menyimpan Perubahan...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="size-4" /> Simpan Perubahan
+                    </>
+                  )}
+                  <RippleButtonRipples />
+                </RippleButton>
+              ) : (
+                <RippleButton
+                  onClick={saveDetail}
+                  disabled={savingDetail || !detailReg}
+                  className="min-h-[44px] w-full"
+                >
+                  {savingDetail ? "Menyimpan..." : "Simpan Verifikasi"}
+                  <RippleButtonRipples />
+                </RippleButton>
+              )}
               <div className={detailReg ? "grid grid-cols-2 gap-2" : "flex"}>
                 {detailReg && (
                   <RippleButton
@@ -1999,26 +2782,56 @@ export function AdminDashboardPage({
               </div>
             </div>
           ) : (
-            <DialogFooter className="mt-4 sm:justify-between">
-              {detailReg && (
+            <DialogFooter className="shrink-0 border-t bg-card px-6 py-4 sm:justify-between">
+              {detailReg ? (
                 <RippleButton
                   variant="destructive"
                   size="sm"
                   onClick={() => setConfirmDeleteRegId(detailReg.id)}
+                  className="h-10 px-4"
                 >
                   <Trash2 className="size-4" /> Hapus Data
                   <RippleButtonRipples />
                 </RippleButton>
+              ) : (
+                <div />
               )}
-              <div className="flex gap-2">
-                <RippleButton variant="outline" onClick={() => setDetailOpen(false)}>
+              <div className="flex gap-2.5">
+                <RippleButton
+                  variant="outline"
+                  onClick={() => setDetailOpen(false)}
+                  className="h-10 px-4"
+                >
                   Tutup
                   <RippleButtonRipples />
                 </RippleButton>
-                <RippleButton onClick={saveDetail} disabled={savingDetail}>
-                  {savingDetail ? "Menyimpan..." : "Simpan Verifikasi"}
-                  <RippleButtonRipples />
-                </RippleButton>
+                {detailTab === "edit" ? (
+                  <RippleButton
+                    onClick={saveEditData}
+                    disabled={savingEditData || !detailReg}
+                    className="h-10 px-5"
+                  >
+                    {savingEditData ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" /> Menyimpan...
+                      </>
+                    ) : (
+                      <>
+                        <Save className="size-4" /> Simpan Perubahan
+                      </>
+                    )}
+                    <RippleButtonRipples />
+                  </RippleButton>
+                ) : (
+                  <RippleButton
+                    onClick={saveDetail}
+                    disabled={savingDetail || !detailReg}
+                    className="h-10 px-5"
+                  >
+                    {savingDetail ? "Menyimpan..." : "Simpan Verifikasi"}
+                    <RippleButtonRipples />
+                  </RippleButton>
+                )}
               </div>
             </DialogFooter>
           )}
