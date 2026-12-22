@@ -41,6 +41,27 @@ export function cleanText(input: unknown, maxLen = 120): string {
 export const DAERAH_LIST = ["A", "B", "C", "D", "E", "F", "G", "LPBA"] as const;
 export type DaerahCode = string;
 
+// Pemetaan asrama yang digabung dalam pelaksanaan lomba (contoh: PM ikut Asrama G)
+export const DAERAH_ALIASES: Record<string, string> = {
+  PM: "G",
+};
+
+export function resolveDaerahAlias(code: string): string {
+  return DAERAH_ALIASES[code] ?? code;
+}
+
+function getAllowedDaerahPrefixes(daerah: string): string[] {
+  const trimmed = daerah.trim();
+  const target = cleanDaerahCode(trimmed);
+  const prefixes = [trimmed];
+  for (const [alias, canonical] of Object.entries(DAERAH_ALIASES)) {
+    if (canonical === target) {
+      prefixes.push(alias);
+    }
+  }
+  return prefixes;
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -114,19 +135,29 @@ export function normalizeDaerah(
   input: unknown,
   allowedList: readonly string[] = DAERAH_LIST
 ): DaerahCode | null {
-  const code = cleanDaerahCode(input);
-  if (!code) return null;
+  const raw = cleanDaerahCode(input);
+  if (!raw) return null;
+  const code = resolveDaerahAlias(raw);
   return allowedList.includes(code) ? code : null;
 }
 
 export function isValidAsramaForDaerah(asrama: string, daerah: DaerahCode): boolean {
   const cleaned = asrama.trim();
-  const safeDaerah = escapeRegex(daerah.trim());
-  const pattern = new RegExp(
-    `^${safeDaerah}(?:[-.\\s/]*\\d+[A-Za-z0-9-]*|[-.\\s/]+[A-Za-z0-9][A-Za-z0-9\\s-]*)$`,
-    "i"
-  );
-  return pattern.test(cleaned);
+  const upperAsrama = cleaned.toUpperCase();
+  const canonicalUpper = cleanDaerahCode(daerah);
+  return getAllowedDaerahPrefixes(daerah).some((prefix) => {
+    const upperPrefix = cleanDaerahCode(prefix);
+    // Alias seperti "PM" dapat tertulis polos tanpa nomor kamar (hanya "PM")
+    if (upperPrefix !== canonicalUpper && upperAsrama === upperPrefix) {
+      return true;
+    }
+    const safePrefix = escapeRegex(prefix);
+    const pattern = new RegExp(
+      `^${safePrefix}(?:[-.\\s/]*\\d+[A-Za-z0-9-]*|[-.\\s/]+[A-Za-z0-9][A-Za-z0-9\\s-]*)$`,
+      "i"
+    );
+    return pattern.test(cleaned);
+  });
 }
 
 export function isValidNis(nis: string): boolean {

@@ -1,17 +1,38 @@
 export const DAERAH_LIST = ["A", "B", "C", "D", "E", "F", "G", "LPBA"] as const;
 export type DaerahCode = string;
 
+// Pemetaan asrama yang digabung dalam pelaksanaan lomba (contoh: PM ikut Asrama G)
+export const DAERAH_ALIASES: Record<string, string> = {
+  PM: "G",
+};
+
 export const KATEGORI_PESERTA_LIST = ["Umum", "Anak-Anak", "Dewasa"] as const;
 export type KategoriPeserta = (typeof KATEGORI_PESERTA_LIST)[number];
 
 export function isValidAsramaForDaerah(asrama: string, daerah: DaerahCode): boolean {
   const cleaned = asrama.trim();
-  const safeDaerah = daerah.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(
-    `^${safeDaerah}(?:[-.\\s/]*\\d+[A-Za-z0-9-]*|[-.\\s/]+[A-Za-z0-9][A-Za-z0-9\\s-]*)$`,
-    "i"
-  );
-  return pattern.test(cleaned);
+  const upperAsrama = cleaned.toUpperCase();
+  const trimmed = daerah.trim();
+  const target = trimmed.toUpperCase();
+  const prefixes = [trimmed];
+  for (const [alias, canonical] of Object.entries(DAERAH_ALIASES)) {
+    if (canonical === target) {
+      prefixes.push(alias);
+    }
+  }
+  return prefixes.some((prefix) => {
+    const upperPrefix = prefix.toUpperCase();
+    // Alias seperti "PM" dapat tertulis polos tanpa nomor kamar (hanya "PM")
+    if (upperPrefix !== target && upperAsrama === upperPrefix) {
+      return true;
+    }
+    const safePrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(
+      `^${safePrefix}(?:[-.\\s/]*\\d+[A-Za-z0-9-]*|[-.\\s/]+[A-Za-z0-9][A-Za-z0-9\\s-]*)$`,
+      "i"
+    );
+    return pattern.test(cleaned);
+  });
 }
 
 export interface PublicCabang {
