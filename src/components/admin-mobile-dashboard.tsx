@@ -96,6 +96,9 @@ export interface AdminMobileDashboardProps {
   setFilterStatus: (val: string) => void;
   searchQuery: string;
   setSearchQuery: (val: string) => void;
+  cabangSearchQuery: string;
+  setCabangSearchQuery: (val: string) => void;
+  filteredCabangList: AdminCabang[];
   openDetail: (id: number) => void;
   openNewCabang: () => void;
   openEditCabang: (c: AdminCabang) => void;
@@ -189,6 +192,9 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     setFilterStatus,
     searchQuery,
     setSearchQuery,
+    cabangSearchQuery,
+    setCabangSearchQuery,
+    filteredCabangList,
     openDetail,
     openNewCabang,
     openEditCabang,
@@ -735,12 +741,55 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                         <RippleButtonRipples />
                       </RippleButton>
 
+                      {cabangList.length > 0 && (
+                        <search aria-label="Pencarian cabang lomba" className="flex flex-col gap-1.5">
+                          <div className="relative w-full">
+                            <Search
+                              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <Input
+                              type="search"
+                              value={cabangSearchQuery}
+                              onChange={(e) => setCabangSearchQuery(e.target.value)}
+                              placeholder="Cari cabang..."
+                              aria-label="Cari cabang lomba"
+                              className="min-h-[44px] pl-9"
+                            />
+                          </div>
+                          {cabangSearchQuery.trim() && (
+                            <p className="px-0.5 text-xs text-muted-foreground tabular-nums">
+                              {filteredCabangList.length} dari {cabangList.length} cabang
+                            </p>
+                          )}
+                        </search>
+                      )}
+
                       {cabangList.length === 0 ? (
                         <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
                           Belum ada cabang lomba. Tap &ldquo;Tambah Cabang&rdquo; untuk memulai.
                         </div>
+                      ) : filteredCabangList.length === 0 ? (
+                        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-6 text-center">
+                          <p className="text-sm text-muted-foreground">
+                            Tidak ada cabang lomba yang cocok dengan{" "}
+                            <span className="font-medium text-foreground">
+                              &ldquo;{cabangSearchQuery.trim()}&rdquo;
+                            </span>
+                            .
+                          </p>
+                          <RippleButton
+                            type="button"
+                            variant="outline"
+                            onClick={() => setCabangSearchQuery("")}
+                            className="min-h-[44px]"
+                          >
+                            Reset Pencarian
+                            <RippleButtonRipples />
+                          </RippleButton>
+                        </div>
                       ) : (
-                        cabangList.map((c) => (
+                        filteredCabangList.map((c) => (
                           <article
                             key={c.id}
                             className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs"

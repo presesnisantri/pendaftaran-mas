@@ -163,6 +163,25 @@ export function AdminDashboardPage({
     status_counts: [],
   });
   const [cabangList, setCabangList] = React.useState<AdminCabang[]>([]);
+  const [cabangSearchQuery, setCabangSearchQuery] = React.useState("");
+  const filteredCabangList = React.useMemo(() => {
+    const q = cabangSearchQuery.trim().toLowerCase();
+    if (!q) return cabangList;
+    return cabangList.filter((c) => {
+      const haystack = [
+        c.nama,
+        c.deskripsi ?? "",
+        c.kategori === "tim" ? "tim" : "individu",
+        c.kategori_opsi ?? "",
+        c.peran_anggota_opsi ?? "",
+        c.aktif === 1 ? "aktif" : "nonaktif",
+        c.wajib_naskah === 1 ? "wajib naskah" : "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [cabangList, cabangSearchQuery]);
   const [regList, setRegList] = React.useState<PendaftaranRow[]>([]);
   const [allRegSnapshot, setAllRegSnapshot] = React.useState<PendaftaranRow[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -1068,6 +1087,9 @@ export function AdminDashboardPage({
           setFilterStatus={setFilterStatus}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
+          cabangSearchQuery={cabangSearchQuery}
+          setCabangSearchQuery={setCabangSearchQuery}
+          filteredCabangList={filteredCabangList}
           openDetail={openDetail}
           openNewCabang={openNewCabang}
           openEditCabang={openEditCabang}
@@ -1621,22 +1643,62 @@ export function AdminDashboardPage({
               className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold">
-                    Pengaturan Cabang Lomba & Syarat Berkas
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Tentukan cabang mana yang wajib upload naskah (Word/PDF).
-                  </p>
+                <h2 className="text-base font-semibold">Cabang Lomba</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  {cabangList.length > 0 && (
+                    <search aria-label="Pencarian cabang lomba" className="relative w-56 sm:w-64">
+                      <Search
+                        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <Input
+                        type="search"
+                        value={cabangSearchQuery}
+                        onChange={(e) => setCabangSearchQuery(e.target.value)}
+                        placeholder="Cari cabang..."
+                        aria-label="Cari cabang lomba"
+                        className="h-9 pl-9"
+                      />
+                    </search>
+                  )}
+                  <RippleButton size="sm" onClick={openNewCabang}>
+                    <Plus className="size-4" /> Tambah Cabang
+                    <RippleButtonRipples />
+                  </RippleButton>
                 </div>
-                <RippleButton size="sm" onClick={openNewCabang}>
-                  <Plus className="size-4" /> Tambah Cabang
-                  <RippleButtonRipples />
-                </RippleButton>
               </div>
 
-              <div className="mt-5 grid gap-4 md:grid-cols-2">
-                {cabangList.map((c) => (
+              {cabangList.length > 0 && cabangSearchQuery.trim() && (
+                <p className="mt-2.5 text-xs text-muted-foreground tabular-nums">
+                  {filteredCabangList.length} dari {cabangList.length} cabang
+                </p>
+              )}
+
+              {cabangList.length === 0 ? (
+                <div className="mt-5 rounded-lg border border-dashed bg-background/50 p-8 text-center text-sm text-muted-foreground">
+                  Belum ada cabang lomba. Klik &ldquo;Tambah Cabang&rdquo; untuk memulai.
+                </div>
+              ) : filteredCabangList.length === 0 ? (
+                <div className="mt-5 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-background/50 p-8 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    Tidak ada cabang lomba yang cocok dengan{" "}
+                    <span className="font-medium text-foreground">
+                      &ldquo;{cabangSearchQuery.trim()}&rdquo;
+                    </span>
+                    .
+                  </p>
+                  <RippleButton
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCabangSearchQuery("")}
+                  >
+                    Reset Pencarian
+                    <RippleButtonRipples />
+                  </RippleButton>
+                </div>
+              ) : (
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  {filteredCabangList.map((c) => (
                   <div
                     key={c.id}
                     className="flex flex-col justify-between gap-3 rounded-lg border bg-background/50 p-4"
@@ -1698,7 +1760,8 @@ export function AdminDashboardPage({
                     </div>
                   </div>
                 ))}
-              </div>
+                </div>
+              )}
             </motion.section>
           )}
 
