@@ -95,6 +95,7 @@ import { ThemeTogglerButton } from "@/components/animate-ui/components/buttons/t
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { LengkapiBiodata } from "@/components/lengkapi-biodata";
 import { AdminMobileDashboard } from "@/components/admin-mobile-dashboard";
 import {
   AddDaerahRow,
@@ -3467,7 +3468,7 @@ export function AdminDashboardPage({
 
       {/* DIALOG EKSPOR EXCEL BERDASARKAN ASRAMA / CABANG LOMBA */}
       <Dialog open={exportDialogOpen} onOpenChange={setExportDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Ekspor Data Excel (.xlsx)</DialogTitle>
             <DialogDescription>
@@ -3475,6 +3476,7 @@ export function AdminDashboardPage({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            <LengkapiBiodata />
             <div>
               <label htmlFor="export_daerah" className="mb-1.5 block text-xs font-semibold">
                 Asrama / Daerah

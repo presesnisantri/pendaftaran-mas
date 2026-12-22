@@ -22,6 +22,7 @@ import {
   toSlug,
 } from "../lib/security";
 import { deleteFromGDrive, downloadFromGDrive } from "../lib/gdrive";
+import { fetchSantri, isSamePersonName } from "../lib/santri";
 import {
   applyRegistrationUpdate,
   generateRevisionToken,
@@ -795,6 +796,97 @@ adminRoutes.get("/files/:fileId", async (c) => {
     const msg = err instanceof Error ? err.message : "Gagal memuat berkas.";
     return c.json({ ok: false, error: msg }, 502);
   }
+});
+
+const BIODATA_BATCH = 10;
+const BIODATA_KOSONG_SQL =
+  "(a.tempat_lahir = '' OR a.tanggal_lahir = '' OR a.kecamatan = '' OR a.kota = '')";
+
+adminRoutes.get("/biodata-kosong", async (c) => {
+  const row = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS total FROM peserta_anggota a WHERE ${BIODATA_KOSONG_SQL}`
+  ).first<{ total: number }>();
+  return c.json({ ok: true, total: Number(row?.total ?? 0) });
+});
+
+// Melengkapi biodata peserta lama dari sip3, per kelompok kecil. Klien mengulang dengan
+// `after_id` sampai `next_after_id` null. Kolom yang sudah terisi tidak pernah ditimpa.
+adminRoutes.post("/lengkapi-biodata", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { after_id?: unknown } | null;
+  const afterId = Number(body?.after_id ?? 0);
+  if (!Number.isInteger(afterId) || afterId < 0) {
+    return c.json({ ok: false, error: "Parameter after_id tidak valid." }, 400);
+  }
+
+  const { results: members } = await c.env.DB.prepare(
+    `SELECT a.id, a.nama, a.nis, p.kode_pendaftaran
+     FROM peserta_anggota a
+     JOIN pendaftaran p ON p.id = a.pendaftaran_id
+     WHERE a.id > ? AND ${BIODATA_KOSONG_SQL}
+     ORDER BY a.id ASC
+     LIMIT ?`
+  )
+    .bind(afterId, BIODATA_BATCH)
+    .all<{ id: number; nama: string; nis: string; kode_pendaftaran: string }>();
+
+  const lookups = await Promise.all(members.map((m) => fetchSantri(c.env, m.nis)));
+
+  // Gangguan sip3 menghentikan proses; data kelompok sebelumnya sudah tersimpan
+  const gangguan = lookups.find((r) => !r.ok && r.status >= 500);
+  if (gangguan && !gangguan.ok) {
+    return c.json({ ok: false, error: gangguan.error }, 502);
+  }
+  if (lookups.some((r) => r.ok && !r.santri.biodataTersedia)) {
+    return c.json(
+      {
+        ok: false,
+        error: "SIP belum mengirim data lahir dan alamat. Perbarui SIP di server terlebih dahulu.",
+      },
+      409
+    );
+  }
+
+  const dilewati: Array<{ kode: string; nama: string; nis: string; alasan: string }> = [];
+  const updates: D1PreparedStatement[] = [];
+
+  members.forEach((m, i) => {
+    const result = lookups[i];
+    const lewati = (alasan: string) =>
+      dilewati.push({ kode: m.kode_pendaftaran, nama: m.nama, nis: m.nis, alasan });
+
+    if (!result.ok) {
+      lewati(result.status === 404 ? "NIS tidak ditemukan di SIP" : "Format NIS tidak valid");
+      return;
+    }
+    const s = result.santri;
+    if (!isSamePersonName(m.nama, s.nama)) {
+      lewati(`Nama di SIP berbeda: ${s.nama}`);
+      return;
+    }
+    if (!s.tempat_lahir || !s.tanggal_lahir || !s.kecamatan || !s.kota) {
+      lewati("Data di SIP juga belum lengkap");
+    }
+    // Syarat nis & nama menjaga data yang diedit admin di tengah proses
+    updates.push(
+      c.env.DB.prepare(
+        `UPDATE peserta_anggota
+         SET tempat_lahir = CASE WHEN tempat_lahir = '' THEN ? ELSE tempat_lahir END,
+             tanggal_lahir = CASE WHEN tanggal_lahir = '' THEN ? ELSE tanggal_lahir END,
+             kecamatan = CASE WHEN kecamatan = '' THEN ? ELSE kecamatan END,
+             kota = CASE WHEN kota = '' THEN ? ELSE kota END
+         WHERE id = ? AND nis = ? AND nama = ?`
+      ).bind(s.tempat_lahir, s.tanggal_lahir, s.kecamatan, s.kota, m.id, m.nis, m.nama)
+    );
+  });
+
+  if (updates.length > 0) await c.env.DB.batch(updates);
+
+  return c.json({
+    ok: true,
+    diproses: members.length,
+    dilewati,
+    next_after_id: members.length === BIODATA_BATCH ? members[members.length - 1].id : null,
+  });
 });
 
 function sanitizeExcelText(value: unknown): string {

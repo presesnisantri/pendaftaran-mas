@@ -62,3 +62,7 @@ Menjalankan ulang perintah di langkah 2 membuat key baru dan langsung mematikan 
 Key ini hanya bisa memakai endpoint tersebut. NIK, KK, alamat rinci, dan data keluarga tidak bisa diakses dengannya.
 
 Tempat/tanggal lahir, kecamatan, dan kota hanya disimpan di database dan muncul di detail serta ekspor admin. Endpoint publik `/api/public/santri/lookup` sengaja tidak mengembalikannya.
+
+## Melengkapi peserta lama
+
+Peserta yang mendaftar sebelum biodata tersedia dapat dilengkapi dari dialog **Ekspor Excel** di admin, tombol **Lengkapi data dari SIP**. Hanya kolom kosong yang diisi, dan hanya bila nama peserta cocok dengan nama pemilik NIS di SIP. Peserta yang tidak cocok ditampilkan di daftar "Perlu dicek": betulkan NIS atau namanya lewat Edit, lalu jalankan lagi.
