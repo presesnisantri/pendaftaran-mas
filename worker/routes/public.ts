@@ -328,7 +328,16 @@ publicRoutes.post("/register", async (c) => {
   // Nama, daerah, dan kamar selalu diambil dari sip3; kiriman browser hanya NIS dan peran
   const daerahList = parseDaerahList(settings.daerah_list);
   const lookups = await Promise.all(entries.map((e) => lookupSantri(c.env, e.nis, daerahList)));
-  const anggotaList: Array<{ nama: string; asrama: string; nis: string; peran: string }> = [];
+  const anggotaList: Array<{
+    nama: string;
+    asrama: string;
+    nis: string;
+    peran: string;
+    tempat_lahir: string;
+    tanggal_lahir: string;
+    nama_ayah: string;
+    alamat: string;
+  }> = [];
   let daerah = "";
 
   for (let i = 0; i < lookups.length; i++) {
@@ -352,6 +361,10 @@ publicRoutes.post("/register", async (c) => {
       asrama: santri.asrama,
       nis: santri.nis,
       peran: entries[i].peran,
+      tempat_lahir: santri.tempat_lahir,
+      tanggal_lahir: santri.tanggal_lahir,
+      nama_ayah: santri.nama_ayah,
+      alamat: santri.alamat,
     });
   }
 
@@ -521,8 +534,10 @@ publicRoutes.post("/register", async (c) => {
     const memberStatements = anggotaList.map((member, idx) =>
       c.env.DB.prepare(
         `INSERT INTO peserta_anggota (
-          pendaftaran_id, urutan, nama, asrama, nis, peran, kts_file_id, kts_drive_url
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          pendaftaran_id, urutan, nama, asrama, nis, peran,
+          tempat_lahir, tanggal_lahir, nama_ayah, alamat,
+          kts_file_id, kts_drive_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         pendaftaranId,
         idx + 1,
@@ -530,6 +545,10 @@ publicRoutes.post("/register", async (c) => {
         member.asrama,
         member.nis,
         member.peran,
+        member.tempat_lahir,
+        member.tanggal_lahir,
+        member.nama_ayah,
+        member.alamat,
         ktsResults[idx]?.fileId ?? "",
         ktsResults[idx]?.driveUrl ?? ""
       )

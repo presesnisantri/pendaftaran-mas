@@ -108,6 +108,45 @@ import {
   type DaerahCountItem,
 } from "@/components/dashboard-widgets";
 
+const EXPORT_COLUMNS = [
+  { key: "no", label: "No" },
+  { key: "kode_pendaftaran", label: "Kode Pendaftaran" },
+  { key: "cabang_lomba", label: "Cabang Lomba" },
+  { key: "tipe_peserta", label: "Tipe Peserta" },
+  { key: "kategori_lomba", label: "Kategori Lomba" },
+  { key: "nama_tim", label: "Nama Tim" },
+  { key: "urutan_anggota", label: "Urutan Anggota" },
+  { key: "nama_peserta", label: "Nama Peserta" },
+  { key: "peran", label: "Peran / Kategori Anggota" },
+  { key: "asrama", label: "Asrama" },
+  { key: "nis", label: "NIS (KTS)" },
+  { key: "tempat_lahir", label: "Tempat Lahir" },
+  { key: "tanggal_lahir", label: "Tanggal Lahir" },
+  { key: "nama_ayah", label: "Nama Ayah" },
+  { key: "alamat", label: "Alamat" },
+  { key: "link_naskah", label: "Link Naskah" },
+  { key: "status", label: "Status" },
+  { key: "catatan_admin", label: "Catatan Admin" },
+  { key: "waktu_daftar", label: "Waktu Daftar" },
+] as const;
+
+const EXPORT_COLUMN_KEYS = EXPORT_COLUMNS.map((c) => c.key);
+const EXPORT_COLUMNS_STORAGE_KEY = "mas_admin_export_columns_v1";
+
+function loadInitialExportColumns(): string[] {
+  try {
+    const raw = window.localStorage.getItem(EXPORT_COLUMNS_STORAGE_KEY);
+    if (!raw) return [...EXPORT_COLUMN_KEYS];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...EXPORT_COLUMN_KEYS];
+    const allowed = new Set<string>(EXPORT_COLUMN_KEYS);
+    const filtered = parsed.filter((k): k is string => typeof k === "string" && allowed.has(k));
+    return filtered.length > 0 ? filtered : [...EXPORT_COLUMN_KEYS];
+  } catch {
+    return [...EXPORT_COLUMN_KEYS];
+  }
+}
+
 interface StatsData {
   total_pendaftaran: number;
   total_peserta: number;
@@ -348,6 +387,26 @@ export function AdminDashboardPage({
   const [exportDialogOpen, setExportDialogOpen] = React.useState(false);
   const [exportDaerah, setExportDaerah] = React.useState<string>("all");
   const [exportCabangId, setExportCabangId] = React.useState<string>("all");
+  const [exportSelectedColumns, setExportSelectedColumns] = React.useState<string[]>(
+    loadInitialExportColumns
+  );
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        EXPORT_COLUMNS_STORAGE_KEY,
+        JSON.stringify(exportSelectedColumns)
+      );
+    } catch {
+      // Abaikan jika storage penuh / tidak tersedia
+    }
+  }, [exportSelectedColumns]);
+
+  function toggleExportColumn(key: string) {
+    setExportSelectedColumns((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  }
   const [asramaLinkDialogOpen, setAsramaLinkDialogOpen] = React.useState(false);
   const [asramaLinkLoading, setAsramaLinkLoading] = React.useState(false);
   const [asramaLinkBusy, setAsramaLinkBusy] = React.useState(false);
@@ -447,11 +506,20 @@ export function AdminDashboardPage({
 
   async function handleExportExcel() {
     if (exportingExcel) return;
+    if (exportSelectedColumns.length === 0) {
+      notify("Pilih minimal satu kolom untuk diekspor.");
+      return;
+    }
     setExportingExcel(true);
     try {
       const params = new URLSearchParams();
       if (exportDaerah !== "all") params.set("daerah", exportDaerah);
       if (exportCabangId !== "all") params.set("cabang_id", exportCabangId);
+      const selectedSet = new Set(exportSelectedColumns);
+      const orderedSelected = EXPORT_COLUMN_KEYS.filter((k) => selectedSet.has(k));
+      if (orderedSelected.length < EXPORT_COLUMN_KEYS.length) {
+        params.set("columns", orderedSelected.join(","));
+      }
       const qs = params.toString();
       const res = await fetch(`/api/admin/export${qs ? `?${qs}` : ""}`, {
         credentials: "same-origin",
@@ -3387,11 +3455,11 @@ export function AdminDashboardPage({
 
       {/* DIALOG EKSPOR EXCEL BERDASARKAN ASRAMA / CABANG LOMBA */}
       <Dialog open={exportDialogOpen} onOpenChange={setExportDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Ekspor Data Excel (.xlsx)</DialogTitle>
             <DialogDescription>
-              Pilih Asrama / Daerah atau Cabang Lomba yang ingin diekspor dalam satu file Excel.
+              Pilih Asrama / Daerah, Cabang Lomba, dan kolom yang ingin disertakan dalam file Excel.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -3432,6 +3500,57 @@ export function AdminDashboardPage({
                 ]}
               />
             </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold">
+                  Kolom Excel ({exportSelectedColumns.length}/{EXPORT_COLUMNS.length} dipilih)
+                </span>
+                <div className="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setExportSelectedColumns([...EXPORT_COLUMN_KEYS])}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    Pilih Semua
+                  </button>
+                  <span className="text-muted-foreground">•</span>
+                  <button
+                    type="button"
+                    onClick={() => setExportSelectedColumns([])}
+                    className="font-medium text-muted-foreground hover:text-foreground hover:underline"
+                  >
+                    Hapus Semua
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-56 overflow-y-auto rounded-lg border bg-muted/20 p-2.5">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {EXPORT_COLUMNS.map((col) => {
+                    const checked = exportSelectedColumns.includes(col.key);
+                    return (
+                      <label
+                        key={col.key}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-muted"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleExportColumn(col.key)}
+                          className="h-4 w-4 shrink-0 rounded border-input accent-primary"
+                        />
+                        <span className="truncate">{col.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              {exportSelectedColumns.length === 0 && (
+                <p className="mt-1.5 text-xs text-destructive">
+                  Pilih minimal satu kolom untuk mengunduh file Excel.
+                </p>
+              )}
+            </div>
           </div>
           <DialogFooter className="gap-2 sm:gap-2">
             <RippleButton
@@ -3446,7 +3565,7 @@ export function AdminDashboardPage({
             <RippleButton
               type="button"
               onClick={handleExportExcel}
-              disabled={exportingExcel}
+              disabled={exportingExcel || exportSelectedColumns.length === 0}
             >
               <Download className="size-4" />
               {exportingExcel ? "Mengekspor..." : "Unduh Excel"}

@@ -6,6 +6,10 @@ export interface SantriProfile {
   nama: string;
   daerah: string;
   asrama: string;
+  tempat_lahir: string;
+  tanggal_lahir: string;
+  nama_ayah: string;
+  alamat: string;
 }
 
 export type SantriLookupResult =
@@ -106,5 +110,22 @@ export async function lookupSantri(
     };
   }
 
-  return { ok: true, santri: { nis: cleanText(data.nis, 25) || nis, nama, daerah, asrama } };
+  const tempat_lahir = cleanText(data.tempat_lahir, 80);
+  const tanggal_lahir = cleanText(data.tanggal_lahir, 30);
+  const nama_ayah = cleanText(data.nama_ayah, 100);
+  const alamat = cleanText(data.alamat, 250);
+
+  return {
+    ok: true,
+    santri: {
+      nis: cleanText(data.nis, 25) || nis,
+      nama,
+      daerah,
+      asrama,
+      tempat_lahir,
+      tanggal_lahir,
+      nama_ayah,
+      alamat,
+    },
+  };
 }

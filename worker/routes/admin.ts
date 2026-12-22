@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import * as XLSX from "xlsx";
+import * as XLSX from "xlsx-js-style";
 import type { CabangLomba, Env, Variables } from "../types";
 import {
   clearAdminSessionCookie,
@@ -842,11 +842,160 @@ adminRoutes.get("/export", async (c) => {
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
+  const rawColumns = (c.req.query("columns") ?? "").trim();
+  const exportColumnDefs: Array<{
+    key: string;
+    header: string;
+    width: number;
+    isText?: boolean;
+    align?: "left" | "center";
+    value: (r: Record<string, unknown>, idx: number) => string | number;
+  }> = [
+    { key: "no", header: "No", width: 6, align: "center", value: (_, idx) => idx + 1 },
+    {
+      key: "kode_pendaftaran",
+      header: "Kode Pendaftaran",
+      width: 19,
+      isText: true,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.kode_pendaftaran),
+    },
+    {
+      key: "cabang_lomba",
+      header: "Cabang Lomba",
+      width: 24,
+      value: (r) => sanitizeExcelText(r.cabang_nama),
+    },
+    {
+      key: "tipe_peserta",
+      header: "Tipe Peserta",
+      width: 13,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.kategori),
+    },
+    {
+      key: "kategori_lomba",
+      header: "Kategori Lomba",
+      width: 16,
+      value: (r) => sanitizeExcelText(r.kategori_pilihan ?? ""),
+    },
+    {
+      key: "nama_tim",
+      header: "Nama Tim",
+      width: 20,
+      value: (r) => sanitizeExcelText(r.nama_tim ?? ""),
+    },
+    {
+      key: "urutan_anggota",
+      header: "Urutan Anggota",
+      width: 12,
+      align: "center",
+      value: (r) => Number(r.urutan ?? 1),
+    },
+    {
+      key: "nama_peserta",
+      header: "Nama Peserta",
+      width: 26,
+      value: (r) => sanitizeExcelText(r.anggota_nama),
+    },
+    {
+      key: "peran",
+      header: "Peran / Kategori Anggota",
+      width: 22,
+      value: (r) => sanitizeExcelText(r.peran ?? ""),
+    },
+    {
+      key: "asrama",
+      header: "Asrama",
+      width: 12,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.asrama),
+    },
+    {
+      key: "nis",
+      header: "NIS (KTS)",
+      width: 17,
+      isText: true,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.nis),
+    },
+    {
+      key: "tempat_lahir",
+      header: "Tempat Lahir",
+      width: 18,
+      value: (r) => sanitizeExcelText(r.tempat_lahir ?? ""),
+    },
+    {
+      key: "tanggal_lahir",
+      header: "Tanggal Lahir",
+      width: 15,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.tanggal_lahir ?? ""),
+    },
+    {
+      key: "nama_ayah",
+      header: "Nama Ayah",
+      width: 24,
+      value: (r) => sanitizeExcelText(r.nama_ayah ?? ""),
+    },
+    {
+      key: "alamat",
+      header: "Alamat",
+      width: 36,
+      value: (r) => sanitizeExcelText(r.alamat ?? ""),
+    },
+    {
+      key: "link_naskah",
+      header: "Link Naskah",
+      width: 30,
+      value: (r) => fileDownloadLink(r.naskah_file_id),
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: 14,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.status),
+    },
+    {
+      key: "catatan_admin",
+      header: "Catatan Admin",
+      width: 24,
+      value: (r) => sanitizeExcelText(r.catatan_admin ?? ""),
+    },
+    {
+      key: "waktu_daftar",
+      header: "Waktu Daftar",
+      width: 20,
+      align: "center",
+      value: (r) => sanitizeExcelText(r.created_at),
+    },
+  ];
+
+  const allowedKeys = new Set(exportColumnDefs.map((col) => col.key));
+  let selectedColumns = exportColumnDefs;
+  if (rawColumns) {
+    const requestedKeys = new Set(
+      rawColumns
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => allowedKeys.has(k))
+    );
+    selectedColumns = exportColumnDefs.filter((col) => requestedKeys.has(col.key));
+    if (selectedColumns.length === 0) {
+      return c.json(
+        { ok: false, error: "Pilih minimal satu kolom yang valid untuk diekspor." },
+        400
+      );
+    }
+  }
+
   const [{ results }, judulRow] = await Promise.all([
     c.env.DB.prepare(
       `SELECT p.kode_pendaftaran, c.nama AS cabang_nama, c.kategori, p.kategori_pilihan, p.nama_tim,
-              a.urutan, a.nama AS anggota_nama, a.peran, a.asrama, a.nis, a.kts_file_id,
-              p.kk_file_id, p.naskah_file_id, p.status, p.catatan_admin, p.created_at
+              a.urutan, a.nama AS anggota_nama, a.peran, a.asrama, a.nis,
+              a.tempat_lahir, a.tanggal_lahir, a.nama_ayah, a.alamat,
+              p.naskah_file_id, p.status, p.catatan_admin, p.created_at
        FROM pendaftaran p
        JOIN cabang_lomba c ON c.id = p.cabang_id
        JOIN peserta_anggota a ON a.pendaftaran_id = p.id
@@ -883,25 +1032,7 @@ adminRoutes.get("/export", async (c) => {
     return id ? `${origin}/api/admin/files/${encodeURIComponent(id)}?mode=download` : "";
   };
 
-  const headers = [
-    "No",
-    "Kode Pendaftaran",
-    "Cabang Lomba",
-    "Tipe Peserta",
-    "Kategori Lomba",
-    "Nama Tim",
-    "Urutan Anggota",
-    "Nama Peserta",
-    "Peran / Kategori Anggota",
-    "Asrama",
-    "NIS (KTS)",
-    "Link Foto KTS",
-    "Link Foto KK",
-    "Link Naskah",
-    "Status",
-    "Catatan Admin",
-    "Waktu Daftar",
-  ];
+  const headers = selectedColumns.map((col) => col.header);
 
   const aoa: (string | number)[][] = [
     [`Daftar Peserta ${judulAcara}`],
@@ -911,65 +1042,105 @@ adminRoutes.get("/export", async (c) => {
   ];
 
   results.forEach((r, idx) => {
-    aoa.push([
-      idx + 1,
-      sanitizeExcelText(r.kode_pendaftaran),
-      sanitizeExcelText(r.cabang_nama),
-      sanitizeExcelText(r.kategori),
-      sanitizeExcelText(r.kategori_pilihan ?? ""),
-      sanitizeExcelText(r.nama_tim ?? ""),
-      Number(r.urutan ?? 1),
-      sanitizeExcelText(r.anggota_nama),
-      sanitizeExcelText(r.peran ?? ""),
-      sanitizeExcelText(r.asrama),
-      sanitizeExcelText(r.nis),
-      fileDownloadLink(r.kts_file_id),
-      fileDownloadLink(r.kk_file_id),
-      fileDownloadLink(r.naskah_file_id),
-      sanitizeExcelText(r.status),
-      sanitizeExcelText(r.catatan_admin ?? ""),
-      sanitizeExcelText(r.created_at),
-    ]);
+    aoa.push(selectedColumns.map((col) => col.value(r, idx)));
   });
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!merges"] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } },
-  ];
+  if (headers.length > 1) {
+    ws["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } },
+    ];
+  }
 
-  // Pastikan Kode Pendaftaran (kolom 1) dan NIS (kolom 10) tetap berformat teks
-  for (let rowIdx = 4; rowIdx < aoa.length; rowIdx++) {
-    for (const colIdx of [1, 10]) {
-      const addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
-      if (ws[addr]) {
-        ws[addr].t = "s";
-        ws[addr].z = "@";
-      }
+  // Styling premium: judul bold besar, subjudul filter rapi, header hitam teks putih, zebra striping & border halus
+  const borderColor = { rgb: "E5E7EB" };
+  const headerBorderColor = { rgb: "1F2937" };
+  const dataBorder = {
+    top: { style: "thin", color: borderColor },
+    bottom: { style: "thin", color: borderColor },
+    left: { style: "thin", color: borderColor },
+    right: { style: "thin", color: borderColor },
+  };
+  const headerBorder = {
+    top: { style: "thin", color: headerBorderColor },
+    bottom: { style: "thin", color: headerBorderColor },
+    left: { style: "thin", color: headerBorderColor },
+    right: { style: "thin", color: headerBorderColor },
+  };
+
+  // Pastikan sel judul & subjudul di seluruh range merge memiliki style yang konsisten
+  const titleStyle = {
+    font: { name: "Calibri", sz: 16, bold: true, color: { rgb: "111827" } },
+    alignment: { horizontal: "center", vertical: "center" },
+  };
+  const subtitleStyle = {
+    font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "4B5563" } },
+    alignment: { horizontal: "center", vertical: "center" },
+  };
+  const headerStyle = {
+    font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+    fill: { patternType: "solid", fgColor: { rgb: "111827" } },
+    alignment: { horizontal: "center", vertical: "center", wrapText: true },
+    border: headerBorder,
+  };
+
+  if (ws["A1"]) ws["A1"].s = titleStyle;
+  if (ws["A2"]) ws["A2"].s = subtitleStyle;
+
+  for (let colIdx = 0; colIdx < headers.length; colIdx++) {
+    const headerAddr = XLSX.utils.encode_cell({ r: 3, c: colIdx });
+    if (ws[headerAddr]) {
+      ws[headerAddr].s = headerStyle;
     }
   }
 
-  ws["!cols"] = [
-    { wch: 5 },  // No
-    { wch: 18 }, // Kode Pendaftaran
-    { wch: 24 }, // Cabang Lomba
-    { wch: 12 }, // Tipe Peserta
-    { wch: 16 }, // Kategori Lomba
-    { wch: 20 }, // Nama Tim
-    { wch: 10 }, // Urutan
-    { wch: 26 }, // Nama Peserta
-    { wch: 20 }, // Peran
-    { wch: 12 }, // Asrama
-    { wch: 16 }, // NIS
-    { wch: 30 }, // KTS
-    { wch: 30 }, // KK
-    { wch: 30 }, // Naskah
-    { wch: 14 }, // Status
-    { wch: 24 }, // Catatan Admin
-    { wch: 20 }, // Waktu Daftar
-  ];
+  for (let rowIdx = 4; rowIdx < aoa.length; rowIdx++) {
+    const isZebra = (rowIdx - 4) % 2 === 1;
+    const rowFill = isZebra
+      ? { patternType: "solid", fgColor: { rgb: "F9FAFB" } }
+      : { patternType: "solid", fgColor: { rgb: "FFFFFF" } };
 
-  ws["!rows"] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 10 }, { hpt: 22 }];
+    for (let colIdx = 0; colIdx < selectedColumns.length; colIdx++) {
+      const col = selectedColumns[colIdx];
+      const addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+      if (!ws[addr]) continue;
+
+      // Pastikan kolom teks (Kode Pendaftaran & NIS) tetap berformat teks agar tidak terpotong Excel
+      if (col.isText) {
+        ws[addr].t = "s";
+        ws[addr].z = "@";
+      }
+
+      ws[addr].s = {
+        font: { name: "Calibri", sz: 10, color: { rgb: "1F2937" } },
+        fill: rowFill,
+        border: dataBorder,
+        alignment: {
+          horizontal: col.align ?? "left",
+          vertical: "center",
+          wrapText: true,
+        },
+      };
+    }
+  }
+
+  ws["!autofilter"] = {
+    ref: XLSX.utils.encode_range({
+      s: { r: 3, c: 0 },
+      e: { r: aoa.length - 1, c: headers.length - 1 },
+    }),
+  };
+
+  ws["!cols"] = selectedColumns.map((col) => ({ wch: col.width }));
+
+  ws["!rows"] = [
+    { hpt: 34 },
+    { hpt: 20 },
+    { hpt: 10 },
+    { hpt: 28 },
+    ...results.map(() => ({ hpt: 22 })),
+  ];
 
   const wb = XLSX.utils.book_new();
   const sheetName = (daerah ? `Asrama ${daerah}` : cabangFilterNama || "Daftar Peserta")

@@ -87,6 +87,10 @@ interface ExistingMemberRow {
   asrama: string;
   nis: string;
   peran: string;
+  tempat_lahir: string;
+  tanggal_lahir: string;
+  nama_ayah: string;
+  alamat: string;
   kts_file_id: string;
   kts_drive_url: string;
 }
@@ -151,7 +155,9 @@ export async function applyRegistrationUpdate(
   }
 
   const { results: existingMembers } = await env.DB.prepare(
-    `SELECT id, urutan, nama, asrama, nis, peran, kts_file_id, kts_drive_url
+    `SELECT id, urutan, nama, asrama, nis, peran,
+            tempat_lahir, tanggal_lahir, nama_ayah, alamat,
+            kts_file_id, kts_drive_url
      FROM peserta_anggota
      WHERE pendaftaran_id = ?
      ORDER BY urutan ASC`
@@ -254,6 +260,10 @@ export async function applyRegistrationUpdate(
     asrama: string;
     nis: string;
     peran: string;
+    tempat_lahir: string;
+    tanggal_lahir: string;
+    nama_ayah: string;
+    alamat: string;
   }> = [];
 
   for (let i = 0; i < rawAnggota.length; i++) {
@@ -270,6 +280,10 @@ export async function applyRegistrationUpdate(
     let nama = cleanText(item?.nama, 80);
     let asrama = cleanText(item?.asrama, 60);
     let nis = cleanText(item?.nis, 25);
+    let tempat_lahir = matchedMember.tempat_lahir || "";
+    let tanggal_lahir = matchedMember.tanggal_lahir || "";
+    let nama_ayah = matchedMember.nama_ayah || "";
+    let alamat = matchedMember.alamat || "";
     const rawPeran = cleanText(item?.peran, 40);
     let peran = matchedMember.peran || "";
 
@@ -303,7 +317,7 @@ export async function applyRegistrationUpdate(
             `${result.santri.nama} berasal dari Daerah ${result.santri.daerah}, bukan Daerah ${existing.daerah}.`
           );
         }
-        ({ nama, asrama, nis } = result.santri);
+        ({ nama, asrama, nis, tempat_lahir, tanggal_lahir, nama_ayah, alamat } = result.santri);
       }
     }
 
@@ -338,6 +352,10 @@ export async function applyRegistrationUpdate(
       asrama,
       nis,
       peran,
+      tempat_lahir,
+      tanggal_lahir,
+      nama_ayah,
+      alamat,
     });
   }
 
@@ -500,7 +518,9 @@ export async function applyRegistrationUpdate(
       const memberStatements = updatedMembers.map((m, idx) =>
         env.DB.prepare(
           `UPDATE peserta_anggota
-           SET nama = ?, asrama = ?, nis = ?, peran = ?, kts_file_id = ?, kts_drive_url = ?
+           SET nama = ?, asrama = ?, nis = ?, peran = ?,
+               tempat_lahir = ?, tanggal_lahir = ?, nama_ayah = ?, alamat = ?,
+               kts_file_id = ?, kts_drive_url = ?
            WHERE id = ? AND pendaftaran_id = ?
              AND EXISTS (
                SELECT 1 FROM pendaftaran
@@ -511,6 +531,10 @@ export async function applyRegistrationUpdate(
           m.asrama,
           m.nis,
           m.peran,
+          m.tempat_lahir,
+          m.tanggal_lahir,
+          m.nama_ayah,
+          m.alamat,
           memberFileUpdates[idx].fileId,
           memberFileUpdates[idx].driveUrl,
           m.existing.id,
@@ -560,13 +584,19 @@ export async function applyRegistrationUpdate(
       const memberStatements = updatedMembers.map((m, idx) =>
         env.DB.prepare(
           `UPDATE peserta_anggota
-           SET nama = ?, asrama = ?, nis = ?, peran = ?, kts_file_id = ?, kts_drive_url = ?
+           SET nama = ?, asrama = ?, nis = ?, peran = ?,
+               tempat_lahir = ?, tanggal_lahir = ?, nama_ayah = ?, alamat = ?,
+               kts_file_id = ?, kts_drive_url = ?
            WHERE id = ? AND pendaftaran_id = ?`
         ).bind(
           m.nama,
           m.asrama,
           m.nis,
           m.peran,
+          m.tempat_lahir,
+          m.tanggal_lahir,
+          m.nama_ayah,
+          m.alamat,
           memberFileUpdates[idx].fileId,
           memberFileUpdates[idx].driveUrl,
           m.existing.id,
