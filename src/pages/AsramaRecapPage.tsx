@@ -8,7 +8,6 @@ import {
   Clock,
   ExternalLink,
   Eye,
-  FileCheck2,
   FileText,
   FileWarning,
   Loader2,
@@ -20,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiJson } from "@/lib/api";
+import { ThemeTogglerButton } from "@/components/animate-ui/components/buttons/theme-toggler";
 
 interface AsramaAnggota {
   urutan: number;
@@ -89,7 +89,9 @@ interface AsramaRecapResponse {
   sisa_kuota: AsramaKuotaItem[];
 }
 
-type StatusFilter = "" | "terdaftar" | "terverifikasi" | "menunggu_revisi" | "ditolak";
+type StatusFilter = "" | "terdaftar" | "terverifikasi" | "perlu_tindakan";
+
+const AUTO_REFRESH_INTERVAL_MS = 15_000;
 
 function getStatusMeta(status: string) {
   switch (status) {
@@ -109,7 +111,7 @@ function getStatusMeta(status: string) {
       };
     case "menunggu_revisi":
       return {
-        label: "Menunggu Revisi",
+        label: "Revisi",
         className:
           "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
         icon: AlertCircle,
@@ -121,6 +123,17 @@ function getStatusMeta(status: string) {
           "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
         icon: Clock,
       };
+  }
+}
+
+function formatJam(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return "";
   }
 }
 
@@ -233,9 +246,9 @@ function MediaPreviewModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92dvh] w-full max-w-[780px] flex-col overflow-hidden rounded-[14px] bg-white text-black shadow-xl dark:bg-[#101E17] dark:text-[#F0FDF4] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.16)]"
+        className="flex max-h-[92dvh] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl bg-white text-black shadow-xl dark:bg-[#101E17] dark:text-[#F0FDF4] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.16)]"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[#C6C6C8]/50 px-4 py-3 dark:border-[#1E3529]">
+        <div className="flex items-start justify-between gap-3 border-b border-black/8 px-4 py-3 dark:border-[#1E3529]">
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-semibold leading-snug">
               {target.title}
@@ -255,13 +268,7 @@ function MediaPreviewModal({
           </button>
         </div>
 
-        <div className="border-b border-amber-200/70 bg-amber-50/90 px-4 py-2 text-[11.5px] leading-snug text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-          Periksa berkas ini dengan teliti. Jika ditemukan kesalahan atau berkas kurang jelas,
-          segera hubungi panitia dengan menyebutkan kode{" "}
-          <span className="font-mono-code font-semibold">{target.kode}</span>.
-        </div>
-
-        <div className="flex min-h-[260px] flex-1 items-center justify-center overflow-auto bg-[#F2F2F7]/70 p-4 dark:bg-[#07110C]">
+        <div className="flex min-h-[260px] flex-1 items-center justify-center overflow-auto bg-[#F5F7F5] p-4 dark:bg-[#07110C]">
           {loading && (
             <div className="flex flex-col items-center gap-2 text-[#6B6B70] dark:text-[#9CAFA3]">
               <Loader2 className="h-6 w-6 animate-spin text-[#15803D] dark:text-[#4ADE80]" />
@@ -278,7 +285,7 @@ function MediaPreviewModal({
               <button
                 type="button"
                 onClick={() => setRetryCount((n) => n + 1)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[#C6C6C8] bg-white px-3 text-[12px] font-medium hover:bg-[#F2F2F7] dark:border-[#1E3529] dark:bg-[#101E17] dark:hover:bg-[#162920]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/15 bg-white px-3 text-[12px] font-medium hover:bg-[#F2F2F7] dark:border-[#1E3529] dark:bg-[#101E17] dark:hover:bg-[#162920]"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 Coba Lagi
@@ -290,7 +297,7 @@ function MediaPreviewModal({
             <img
               src={objectUrl}
               alt={target.title}
-              className="max-h-[62dvh] w-auto max-w-full rounded-[8px] bg-white object-contain shadow-sm dark:bg-[#0B1711]"
+              className="max-h-[64dvh] w-auto max-w-full rounded-lg bg-white object-contain shadow-sm dark:bg-[#0B1711]"
             />
           )}
 
@@ -298,12 +305,12 @@ function MediaPreviewModal({
             <iframe
               src={objectUrl}
               title={target.title}
-              className="h-[62dvh] w-full rounded-[8px] border border-[#C6C6C8]/50 bg-white dark:border-[#1E3529]"
+              className="h-[64dvh] w-full rounded-lg border border-black/10 bg-white dark:border-[#1E3529]"
             />
           )}
 
           {!loading && !error && objectUrl && !isImage && !isPdf && (
-            <div className="max-w-[380px] space-y-2.5 rounded-[12px] bg-white p-5 text-center shadow-xs dark:bg-[#101E17]">
+            <div className="max-w-[380px] space-y-2.5 rounded-xl bg-white p-5 text-center shadow-xs dark:bg-[#101E17]">
               <FileText
                 className="mx-auto h-9 w-9 text-[#15803D] dark:text-[#4ADE80]"
                 aria-hidden="true"
@@ -320,7 +327,7 @@ function MediaPreviewModal({
                 href={target.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[#15803D] px-4 text-[13px] font-medium text-white hover:bg-[#166534] dark:bg-[#4ADE80] dark:text-[#07110C]"
+                className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#15803D] px-4 text-[13px] font-medium text-white hover:bg-[#166534] dark:bg-[#4ADE80] dark:text-[#07110C]"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 Buka / Unduh Berkas
@@ -329,12 +336,12 @@ function MediaPreviewModal({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#C6C6C8]/50 px-4 py-2.5 dark:border-[#1E3529]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 px-4 py-2.5 dark:border-[#1E3529]">
           <a
             href={target.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[#C6C6C8]/80 px-3 text-[12px] font-medium text-[#3A3A3C] transition-colors hover:bg-[#F2F2F7] dark:border-[#1E3529] dark:text-[#CBD5CE] dark:hover:bg-[#162920]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/12 px-3 text-[12px] font-medium text-[#3A3A3C] transition-colors hover:bg-[#F2F2F7] dark:border-[#1E3529] dark:text-[#CBD5CE] dark:hover:bg-[#162920]"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Buka di Tab Baru
@@ -342,7 +349,7 @@ function MediaPreviewModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 items-center rounded-[8px] bg-[#15803D] px-4 text-[12px] font-semibold text-white transition-colors hover:bg-[#166534] dark:bg-[#4ADE80] dark:text-[#07110C] dark:hover:bg-[#22C55E]"
+            className="inline-flex h-8 items-center rounded-lg bg-[#15803D] px-4 text-[12px] font-semibold text-white transition-colors hover:bg-[#166534] dark:bg-[#4ADE80] dark:text-[#07110C] dark:hover:bg-[#22C55E]"
           >
             Tutup
           </button>
@@ -354,7 +361,7 @@ function MediaPreviewModal({
 
 export function AsramaRecapPage({ token }: { token: string }) {
   const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
+  const [syncError, setSyncError] = React.useState(false);
   const [error, setError] = React.useState("");
   const [data, setData] = React.useState<AsramaRecapResponse | null>(null);
   const [search, setSearch] = React.useState("");
@@ -362,6 +369,8 @@ export function AsramaRecapPage({ token }: { token: string }) {
   const [showKuota, setShowKuota] = React.useState(false);
   const [expandedIds, setExpandedIds] = React.useState<Set<number>>(() => new Set());
   const [mediaPreview, setMediaPreview] = React.useState<MediaPreviewTarget | null>(null);
+
+  const inFlightRef = React.useRef(false);
 
   const openMediaPreview = React.useCallback(
     (
@@ -415,45 +424,88 @@ export function AsramaRecapPage({ token }: { token: string }) {
   }, []);
 
   const loadData = React.useCallback(
-    async (isRefresh = false) => {
+    async (silent = false) => {
       if (!token) {
         setError("Link rekap asrama tidak valid atau telah dicabut panitia.");
         setLoading(false);
         return;
       }
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      setError("");
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
 
       try {
         const res = await apiJson<AsramaRecapResponse>(
           `/api/public/asrama/${encodeURIComponent(token)}`
         );
         setData(res);
+        setSyncError(false);
+        if (!silent) setError("");
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Link rekap asrama tidak valid atau telah dicabut panitia."
-        );
-        if (!isRefresh) setData(null);
+        if (!silent) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Link rekap asrama tidak valid atau telah dicabut panitia."
+          );
+          setData(null);
+        } else {
+          setSyncError(true);
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        inFlightRef.current = false;
+        if (!silent) setLoading(false);
       }
     },
     [token]
   );
 
+  // Initial load
   React.useEffect(() => {
     loadData(false);
   }, [loadData]);
+
+  // Auto-refresh polling saat tab aktif & ketika kembali online/fokus
+  React.useEffect(() => {
+    if (!token || error) return;
+
+    const tick = () => {
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
+    };
+
+    const intervalId = window.setInterval(tick, AUTO_REFRESH_INTERVAL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
+    };
+    const onOnline = () => loadData(true);
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [token, error, loadData]);
 
   const filteredPeserta = React.useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
     return data.peserta.filter((item) => {
-      if (statusFilter && item.status !== statusFilter) return false;
+      if (statusFilter === "perlu_tindakan") {
+        if (item.status !== "menunggu_revisi" && item.status !== "ditolak") return false;
+      } else if (statusFilter && item.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       const inMain =
         item.kode_pendaftaran.toLowerCase().includes(q) ||
@@ -473,10 +525,10 @@ export function AsramaRecapPage({ token }: { token: string }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F2F2F7] p-6 text-black dark:bg-[#07110C] dark:text-[#F0FDF4]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F5F7F5] p-6 text-black dark:bg-[#07110C] dark:text-[#F0FDF4]">
         <Loader2 className="h-6 w-6 animate-spin text-[#15803D] dark:text-[#4ADE80]" />
         <p className="text-[13px] text-[#6B6B70] dark:text-[#9CAFA3]">
-          Memuat data pendaftar asrama...
+          Memuat rekap asrama...
         </p>
       </div>
     );
@@ -484,12 +536,21 @@ export function AsramaRecapPage({ token }: { token: string }) {
 
   if (error || !data) {
     return (
-      <div className="min-h-dvh overflow-x-hidden bg-[#F2F2F7] px-4 py-12 text-black dark:bg-[#07110C] dark:text-[#F0FDF4]">
+      <div className="min-h-dvh overflow-x-hidden bg-[#F5F7F5] px-4 py-12 text-black dark:bg-[#07110C] dark:text-[#F0FDF4]">
+        <div className="mx-auto mb-4 flex max-w-[520px] justify-end">
+          <ThemeTogglerButton
+            modes={["light", "dark"]}
+            variant="outline"
+            size="sm"
+            aria-label="Ganti mode terang atau gelap"
+            className="h-9 w-9 rounded-full border-black/10 bg-white text-[#3A3A3C] shadow-xs hover:bg-[#F2F2F7] dark:border-[#1E3529] dark:bg-[#101E17] dark:text-[#F0FDF4] dark:hover:bg-[#162920]"
+          />
+        </div>
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="mx-auto max-w-[520px] rounded-[12px] bg-white p-6 text-center shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]"
+          className="mx-auto max-w-[520px] rounded-2xl bg-white p-6 text-center shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]"
         >
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-300">
             <XCircle className="h-6 w-6" aria-hidden="true" />
@@ -508,125 +569,569 @@ export function AsramaRecapPage({ token }: { token: string }) {
     );
   }
 
-  const filterChips: Array<{ value: StatusFilter; label: string; count: number }> = [
-    { value: "", label: "Semua", count: data.ringkasan.total },
-    { value: "terdaftar", label: "Terdaftar", count: data.ringkasan.terdaftar },
-    { value: "terverifikasi", label: "Terverifikasi", count: data.ringkasan.terverifikasi },
-    { value: "menunggu_revisi", label: "Revisi", count: data.ringkasan.menunggu_revisi },
-    { value: "ditolak", label: "Ditolak", count: data.ringkasan.ditolak },
+  const perluTindakanCount = data.ringkasan.menunggu_revisi + data.ringkasan.ditolak;
+
+  const statItems: Array<{
+    key: StatusFilter;
+    label: string;
+    count: number;
+    tone: string;
+    activeTone: string;
+  }> = [
+    {
+      key: "",
+      label: "Semua",
+      count: data.ringkasan.total,
+      tone: "bg-white text-black dark:bg-[#101E17] dark:text-[#F0FDF4]",
+      activeTone:
+        "bg-[#15803D] text-white dark:bg-[#4ADE80] dark:text-[#07110C]",
+    },
+    {
+      key: "terverifikasi",
+      label: "Terverifikasi",
+      count: data.ringkasan.terverifikasi,
+      tone: "bg-white text-[#166534] dark:bg-[#101E17] dark:text-[#86EFAC]",
+      activeTone:
+        "bg-[#15803D] text-white dark:bg-[#4ADE80] dark:text-[#07110C]",
+    },
+    {
+      key: "terdaftar",
+      label: "Terdaftar",
+      count: data.ringkasan.terdaftar,
+      tone: "bg-white text-slate-700 dark:bg-[#101E17] dark:text-slate-200",
+      activeTone:
+        "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900",
+    },
+    {
+      key: "perlu_tindakan",
+      label: "Revisi / Tolak",
+      count: perluTindakanCount,
+      tone: "bg-white text-amber-800 dark:bg-[#101E17] dark:text-amber-300",
+      activeTone:
+        "bg-amber-600 text-white dark:bg-amber-400 dark:text-[#07110C]",
+    },
   ];
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-dvh overflow-x-hidden bg-[#F2F2F7] px-4 py-6 text-black dark:bg-[#07110C] dark:text-[#F0FDF4]">
+      <div className="min-h-dvh overflow-x-hidden bg-[#F5F7F5] px-4 py-5 text-black transition-colors duration-200 sm:py-7 dark:bg-[#07110C] dark:text-[#F0FDF4]">
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto w-full max-w-[1080px] space-y-4"
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="mx-auto w-full max-w-[960px] space-y-4"
         >
-          {/* Header */}
-          <header className="rounded-[14px] bg-white p-5 shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E3F1E8] px-3 py-1 text-[12px] font-semibold text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  Rekap {data.label}
-                </div>
-                <h1 className="text-[22px] font-bold leading-tight tracking-[-0.3px] sm:text-[26px]">
-                  {data.judul_acara}
-                </h1>
-                <p className="text-[13px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                  Data pendaftar khusus {data.label} secara realtime. Diperbarui{" "}
-                  {formatWaktu(data.diperbarui_pada)}.
-                </p>
+          {/* Header ringkas */}
+          <header className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  {data.label}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium ${
+                    syncError
+                      ? "text-amber-700 dark:text-amber-300"
+                      : "text-[#6B6B70] dark:text-[#9CAFA3]"
+                  }`}
+                  title="Data diperbarui otomatis setiap 15 detik"
+                >
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    {!syncError && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+                    )}
+                    <span
+                      className={`relative inline-flex h-2 w-2 rounded-full ${
+                        syncError ? "bg-amber-500" : "bg-emerald-500"
+                      }`}
+                    />
+                  </span>
+                  {syncError
+                    ? "Koneksi terganggu"
+                    : `Live · ${formatJam(data.diperbarui_pada)}`}
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => loadData(true)}
-                disabled={refreshing}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#C6C6C8]/70 bg-white px-3 text-[13px] font-medium text-black transition-colors hover:bg-[#F2F2F7] disabled:opacity-60 dark:border-[#1E3529] dark:bg-[#0B1711] dark:text-[#F0FDF4] dark:hover:bg-[#162920]"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-                  aria-hidden="true"
-                />
-                {refreshing ? "Memuat..." : "Muat Ulang"}
-              </button>
+              <h1 className="truncate text-[20px] font-bold tracking-[-0.3px] sm:text-[24px]">
+                {data.judul_acara}
+              </h1>
             </div>
 
-            {/* Ringkasan */}
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-[10px] bg-[#F2F2F7] p-3 dark:bg-[#0B1711]">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-[#6B6B70] dark:text-[#9CAFA3]">
-                  Total
-                </p>
-                <p className="mt-0.5 text-[22px] font-bold tabular-nums">
-                  {data.ringkasan.total}
-                </p>
-              </div>
-              <div className="rounded-[10px] bg-[#E3F1E8]/70 p-3 dark:bg-[#122D1E]/70">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-[#166534] dark:text-[#86EFAC]">
-                  Terverifikasi
-                </p>
-                <p className="mt-0.5 text-[22px] font-bold tabular-nums text-[#166534] dark:text-[#86EFAC]">
-                  {data.ringkasan.terverifikasi}
-                </p>
-              </div>
-              <div className="rounded-[10px] bg-slate-100 p-3 dark:bg-slate-800/70">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300">
-                  Terdaftar
-                </p>
-                <p className="mt-0.5 text-[22px] font-bold tabular-nums text-slate-800 dark:text-slate-100">
-                  {data.ringkasan.terdaftar}
-                </p>
-              </div>
-              <div className="rounded-[10px] bg-amber-50 p-3 dark:bg-amber-950/40">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-amber-800 dark:text-amber-300">
-                  Revisi / Tolak
-                </p>
-                <p className="mt-0.5 text-[22px] font-bold tabular-nums text-amber-800 dark:text-amber-300">
-                  {data.ringkasan.menunggu_revisi + data.ringkasan.ditolak}
-                </p>
-              </div>
-            </div>
+            <ThemeTogglerButton
+              modes={["light", "dark"]}
+              variant="outline"
+              size="sm"
+              aria-label="Ganti mode terang atau gelap"
+              className="h-9 w-9 shrink-0 rounded-full border-black/10 bg-white text-[#3A3A3C] shadow-xs transition-colors hover:bg-[#F2F2F7] dark:border-[#1E3529] dark:bg-[#101E17] dark:text-[#F0FDF4] dark:hover:bg-[#162920]"
+            />
           </header>
 
-          {/* Optional Collapsible Sisa Kuota */}
+          {/* Ringkasan sekaligus filter status */}
+          <div
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+            role="group"
+            aria-label="Filter status pendaftar"
+          >
+            {statItems.map((item) => {
+              const active = statusFilter === item.key;
+              return (
+                <button
+                  key={item.key || "all"}
+                  type="button"
+                  onClick={() => setStatusFilter(active && item.key !== "" ? "" : item.key)}
+                  aria-pressed={active}
+                  className={`flex items-baseline justify-between rounded-xl px-3.5 py-2.5 text-left shadow-xs transition-all ${
+                    active
+                      ? `${item.activeTone} shadow-sm`
+                      : `${item.tone} hover:brightness-[0.98] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.08)] dark:hover:bg-[#14251C]`
+                  }`}
+                >
+                  <span className="truncate text-[12px] font-medium opacity-90">
+                    {item.label}
+                  </span>
+                  <span className="ml-2 text-[20px] font-bold leading-none tabular-nums">
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search bar */}
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B6B70] dark:text-[#9CAFA3]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nama, cabang, kamar, atau kode..."
+              aria-label="Cari peserta asrama"
+              className="h-11 w-full rounded-xl border border-black/8 bg-white pl-10 pr-10 text-[14px] shadow-xs outline-none transition-colors placeholder:text-[#8E8E93] focus:border-[#15803D] dark:border-[#1E3529] dark:bg-[#101E17] dark:placeholder:text-[#6B8273] dark:focus:border-[#4ADE80]"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[#6B6B70] hover:bg-[#F2F2F7] dark:text-[#9CAFA3] dark:hover:bg-[#1E3529]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {/* Daftar Peserta */}
+          <section className="overflow-hidden rounded-2xl bg-white shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.08)]">
+            {filteredPeserta.length === 0 ? (
+              <div className="px-6 py-12 text-center text-[14px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                {data.peserta.length === 0
+                  ? `Belum ada pendaftar dari ${data.label}.`
+                  : "Tidak ada data yang cocok dengan pencarian atau filter."}
+              </div>
+            ) : (
+              <>
+                {/* Desktop Table (5 kolom bersih) */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full border-collapse text-left text-[13.5px]">
+                    <thead>
+                      <tr className="border-b border-black/6 text-[11px] font-semibold uppercase tracking-wider text-[#6B6B70] dark:border-[#1E3529] dark:text-[#9CAFA3]">
+                        <th className="px-5 py-3">Peserta / Tim</th>
+                        <th className="px-4 py-3">Cabang</th>
+                        <th className="whitespace-nowrap px-4 py-3">Kamar</th>
+                        <th className="whitespace-nowrap px-4 py-3">Status</th>
+                        <th className="w-12 px-4 py-3" aria-label="Detail" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/5 dark:divide-[#1E3529]/80">
+                      {filteredPeserta.map((item) => {
+                        const statusMeta = getStatusMeta(item.status);
+                        const StatusIcon = statusMeta.icon;
+                        const expanded = expandedIds.has(item.id);
+                        const isTim = item.kategori === "tim";
+                        const hasRevisiNote =
+                          item.status === "menunggu_revisi" && Boolean(item.revisi_catatan);
+
+                        return (
+                          <React.Fragment key={item.id}>
+                            <tr
+                              onClick={() => toggleExpand(item.id)}
+                              className={`cursor-pointer transition-colors hover:bg-[#F5F7F5]/80 dark:hover:bg-[#14251C] ${
+                                expanded ? "bg-[#F5F7F5]/60 dark:bg-[#0B1711]/70" : ""
+                              }`}
+                            >
+                              <td className="px-5 py-3.5">
+                                <div className="font-semibold leading-snug text-black dark:text-[#F0FDF4]">
+                                  {item.nama_tim || item.nama_utama}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                                  <span className="font-mono-code tabular-nums">
+                                    {item.kode_pendaftaran}
+                                  </span>
+                                  {isTim && item.anggota.length > 0 && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Users className="h-3 w-3" aria-hidden="true" />
+                                      {item.anggota.length} orang
+                                    </span>
+                                  )}
+                                  {!item.berkas.lengkap && (
+                                    <span className="inline-flex items-center gap-0.5 font-medium text-amber-700 dark:text-amber-300">
+                                      <FileWarning className="h-3 w-3" aria-hidden="true" />
+                                      Berkas belum
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="font-medium text-[#166534] dark:text-[#86EFAC]">
+                                  {item.cabang_nama}
+                                </div>
+                                {item.kategori_pilihan && (
+                                  <div className="mt-0.5 text-[11.5px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                                    {item.kategori_pilihan}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-3.5 text-[13px] text-[#3A3A3C] dark:text-[#CBD5CE]">
+                                {item.asrama_utama}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-3.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${statusMeta.className}`}
+                                >
+                                  <StatusIcon className="h-3 w-3" aria-hidden="true" />
+                                  {statusMeta.label}
+                                </span>
+                                {hasRevisiNote && (
+                                  <div className="mt-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                                    Ada catatan
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleExpand(item.id);
+                                  }}
+                                  aria-expanded={expanded}
+                                  aria-label={
+                                    expanded ? "Sembunyikan detail" : "Lihat detail"
+                                  }
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#6B6B70] hover:bg-black/5 dark:text-[#9CAFA3] dark:hover:bg-[#1E3529]"
+                                >
+                                  {expanded ? (
+                                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                                  ) : (
+                                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                                  )}
+                                </button>
+                              </td>
+                            </tr>
+                            {expanded && (
+                              <tr className="bg-[#F5F7F5]/70 dark:bg-[#0B1711]/80">
+                                <td colSpan={5} className="px-5 py-4">
+                                  <div className="grid gap-4 text-[12.5px] lg:grid-cols-2">
+                                    <div className="space-y-2.5">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {item.berkas.kk && (
+                                          <button
+                                            type="button"
+                                            onClick={() => openMediaPreview(item, "kk")}
+                                            className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-3 py-1 text-[11.5px] font-semibold text-[#166534] transition-colors hover:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#1A3D29]"
+                                          >
+                                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                            Lihat KK
+                                          </button>
+                                        )}
+                                        {item.berkas.wajib_naskah &&
+                                          (item.berkas.naskah ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => openMediaPreview(item, "naskah")}
+                                              title={item.berkas.naskah_nama_file || undefined}
+                                              className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-3 py-1 text-[11.5px] font-semibold text-[#166534] transition-colors hover:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#1A3D29]"
+                                            >
+                                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                              Lihat Naskah
+                                            </button>
+                                          ) : (
+                                            <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-[11.5px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                              Naskah belum diunggah
+                                            </span>
+                                          ))}
+                                      </div>
+
+                                      <p className="text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                                        {item.nama_tim && (
+                                          <>
+                                            Ketua:{" "}
+                                            <strong className="font-medium text-black dark:text-[#F0FDF4]">
+                                              {item.nama_utama}
+                                            </strong>{" "}
+                                            ·{" "}
+                                          </>
+                                        )}
+                                        NIS:{" "}
+                                        <span className="font-mono-code text-black dark:text-[#F0FDF4]">
+                                          {item.nis_utama_masked}
+                                        </span>
+                                        {item.created_at && (
+                                          <> · Daftar {formatWaktu(item.created_at)}</>
+                                        )}
+                                      </p>
+
+                                      {hasRevisiNote && (
+                                        <div className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                                          <span className="font-semibold">
+                                            Catatan panitia:
+                                          </span>{" "}
+                                          {item.revisi_catatan}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {item.anggota.length > 0 && (
+                                      <div className="overflow-hidden rounded-xl border border-black/8 bg-white dark:border-[#1E3529] dark:bg-[#101E17]">
+                                        <table className="w-full text-[12px]">
+                                          <tbody className="divide-y divide-black/5 dark:divide-[#1E3529]">
+                                            {item.anggota.map((a) => (
+                                              <tr key={`${item.id}-${a.urutan}`}>
+                                                <td className="px-3 py-2 font-medium">
+                                                  {a.nama}
+                                                  {a.peran && (
+                                                    <span className="ml-1 font-normal text-[#6B6B70] dark:text-[#9CAFA3]">
+                                                      ({a.peran})
+                                                    </span>
+                                                  )}
+                                                </td>
+                                                <td className="whitespace-nowrap px-2 py-2 text-[#6B6B70] dark:text-[#9CAFA3]">
+                                                  {a.asrama}
+                                                </td>
+                                                <td className="whitespace-nowrap px-3 py-2 text-right">
+                                                  {a.has_kts ? (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => openMediaPreview(item, "kts", a)}
+                                                      className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#166534] transition-colors hover:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#1A3D29]"
+                                                    >
+                                                      <Eye className="h-3 w-3" aria-hidden="true" />
+                                                      KTS
+                                                    </button>
+                                                  ) : null}
+                                                </td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile List (2 baris bersih, tanpa sesak) */}
+                <div className="divide-y divide-black/6 md:hidden dark:divide-[#1E3529]">
+                  {filteredPeserta.map((item) => {
+                    const statusMeta = getStatusMeta(item.status);
+                    const StatusIcon = statusMeta.icon;
+                    const expanded = expandedIds.has(item.id);
+                    const hasRevisiNote =
+                      item.status === "menunggu_revisi" && Boolean(item.revisi_catatan);
+
+                    return (
+                      <div key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(item.id)}
+                          aria-expanded={expanded}
+                          className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-[#F5F7F5] dark:active:bg-[#14251C] ${
+                            expanded ? "bg-[#F5F7F5]/70 dark:bg-[#0B1711]/70" : ""
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-[14.5px] font-semibold leading-snug text-black dark:text-[#F0FDF4]">
+                                {item.nama_tim || item.nama_utama}
+                              </span>
+                              <span
+                                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${statusMeta.className}`}
+                              >
+                                <StatusIcon className="h-2.5 w-2.5" aria-hidden="true" />
+                                {statusMeta.label}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                              <span className="font-medium text-[#166534] dark:text-[#86EFAC]">
+                                {item.cabang_nama}
+                              </span>
+                              <span>·</span>
+                              <span>{item.asrama_utama}</span>
+                              {!item.berkas.lengkap && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-medium text-amber-700 dark:text-amber-300">
+                                    Berkas belum
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-[#8E8E93] dark:text-[#6B8273]">
+                            {expanded ? (
+                              <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </span>
+                        </button>
+
+                        {expanded && (
+                          <div className="space-y-2.5 border-t border-black/5 bg-[#F5F7F5]/70 px-4 py-3.5 text-[12px] dark:border-[#1E3529]/70 dark:bg-[#0B1711]/80">
+                            <div className="flex flex-wrap gap-1.5">
+                              {item.berkas.kk && (
+                                <button
+                                  type="button"
+                                  onClick={() => openMediaPreview(item, "kk")}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-3 py-1 text-[11.5px] font-semibold text-[#166534] active:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC]"
+                                >
+                                  <Eye className="h-3 w-3" aria-hidden="true" />
+                                  Lihat KK
+                                </button>
+                              )}
+                              {item.berkas.wajib_naskah &&
+                                (item.berkas.naskah ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openMediaPreview(item, "naskah")}
+                                    title={item.berkas.naskah_nama_file || undefined}
+                                    className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-3 py-1 text-[11.5px] font-semibold text-[#166534] active:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC]"
+                                  >
+                                    <Eye className="h-3 w-3" aria-hidden="true" />
+                                    Lihat Naskah
+                                  </button>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                    Naskah belum diunggah
+                                  </span>
+                                ))}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                              <span className="font-mono-code font-medium text-black tabular-nums dark:text-[#F0FDF4]">
+                                {item.kode_pendaftaran}
+                              </span>
+                              {item.kategori_pilihan && (
+                                <>
+                                  <span>·</span>
+                                  <span>{item.kategori_pilihan}</span>
+                                </>
+                              )}
+                              {item.created_at && (
+                                <>
+                                  <span>·</span>
+                                  <span>{formatWaktu(item.created_at)}</span>
+                                </>
+                              )}
+                            </div>
+
+                            {item.nama_tim && (
+                              <p className="text-[11.5px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                                Ketua:{" "}
+                                <strong className="font-medium text-black dark:text-[#F0FDF4]">
+                                  {item.nama_utama}
+                                </strong>
+                              </p>
+                            )}
+
+                            {item.anggota.length > 0 && (
+                              <ul className="divide-y divide-black/5 rounded-xl border border-black/8 bg-white px-3 py-1 text-[11.5px] dark:divide-[#1E3529] dark:border-[#1E3529] dark:bg-[#101E17]">
+                                {item.anggota.map((a) => (
+                                  <li
+                                    key={`${item.id}-${a.urutan}`}
+                                    className="flex items-center justify-between gap-2 py-2"
+                                  >
+                                    <span className="min-w-0 truncate">
+                                      <strong className="font-medium">{a.nama}</strong>
+                                      {a.peran ? ` (${a.peran})` : ""}
+                                    </span>
+                                    <span className="flex shrink-0 items-center gap-1.5 text-[#6B6B70] dark:text-[#9CAFA3]">
+                                      <span>{a.asrama}</span>
+                                      {a.has_kts ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => openMediaPreview(item, "kts", a)}
+                                          className="inline-flex items-center gap-0.5 rounded-full bg-[#E3F1E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#166534] active:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC]"
+                                        >
+                                          <Eye className="h-2.5 w-2.5" aria-hidden="true" />
+                                          KTS
+                                        </button>
+                                      ) : null}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+
+                            {hasRevisiNote && (
+                              <div className="rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                                <span className="font-semibold">Catatan panitia:</span>{" "}
+                                {item.revisi_catatan}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Sisa Kuota (opsional, ditaruh di bawah agar tidak mengganggu daftar utama) */}
           {data.sisa_kuota.length > 0 && (
-            <section className="overflow-hidden rounded-[14px] bg-white shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]">
+            <section className="overflow-hidden rounded-2xl bg-white shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.08)]">
               <button
                 type="button"
                 onClick={() => setShowKuota((v) => !v)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#F2F2F7]/60 dark:hover:bg-[#162920]/60"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#F5F7F5]/60 dark:hover:bg-[#14251C]"
                 aria-expanded={showKuota}
               >
-                <div>
-                  <h2 className="text-[14px] font-semibold">
-                    Sisa Kuota per Cabang Lomba (Opsional)
-                  </h2>
-                  <p className="text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                    Klik untuk melihat jumlah slot terpakai dan tersisa bagi {data.label}.
-                  </p>
-                </div>
-                {showKuota ? (
-                  <ChevronUp className="h-4 w-4 shrink-0 text-[#6B6B70]" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-[#6B6B70]" aria-hidden="true" />
-                )}
+                <span className="text-[13.5px] font-semibold">
+                  Sisa Kuota Cabang
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
+                  <span>{data.sisa_kuota.length} cabang</span>
+                  {showKuota ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </span>
               </button>
               {showKuota && (
-                <div className="divide-y divide-[#C6C6C8]/50 border-t border-[#C6C6C8]/50 dark:divide-[#1E3529] dark:border-[#1E3529]">
+                <div className="divide-y divide-black/6 border-t border-black/6 dark:divide-[#1E3529] dark:border-[#1E3529]">
                   {data.sisa_kuota.map((cab) => (
                     <div key={cab.cabang_id} className="px-4 py-3 text-[13px]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-medium">{cab.cabang_nama}</span>
                         {cab.opsi.length === 0 && (
                           <span className="text-[12px] tabular-nums text-[#6B6B70] dark:text-[#9CAFA3]">
-                            Terpakai: <strong className="text-black dark:text-[#F0FDF4]">{cab.terpakai}</strong>
+                            {cab.terpakai} terpakai
                             {cab.sisa !== null ? (
                               <>
-                                {" "}· Sisa:{" "}
+                                {" "}·{" "}
                                 <strong
                                   className={
                                     cab.sisa === 0
@@ -634,11 +1139,11 @@ export function AsramaRecapPage({ token }: { token: string }) {
                                       : "text-[#166534] dark:text-[#86EFAC]"
                                   }
                                 >
-                                  {cab.sisa}
+                                  sisa {cab.sisa}
                                 </strong>
                               </>
                             ) : (
-                              " · Tanpa batas"
+                              " · tanpa batas"
                             )}
                           </span>
                         )}
@@ -648,10 +1153,10 @@ export function AsramaRecapPage({ token }: { token: string }) {
                           {cab.opsi.map((opt) => (
                             <span
                               key={opt.label}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#F2F2F7] px-2.5 py-0.5 text-[11px] tabular-nums dark:bg-[#0B1711]"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#F5F7F5] px-2.5 py-0.5 text-[11px] tabular-nums dark:bg-[#0B1711]"
                             >
                               <span className="font-medium">{opt.label}:</span>
-                              <span>{opt.terpakai} terpakai</span>
+                              <span>{opt.terpakai}</span>
                               {opt.sisa !== null && (
                                 <span
                                   className={
@@ -674,489 +1179,8 @@ export function AsramaRecapPage({ token }: { token: string }) {
             </section>
           )}
 
-          {/* Filter & Search */}
-          <section className="rounded-[14px] bg-white p-4 shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B6B70] dark:text-[#9CAFA3]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nama peserta, tim, cabang, kamar, atau kode..."
-                aria-label="Cari peserta asrama"
-                className="h-10 w-full rounded-[10px] border border-[#C6C6C8]/70 bg-[#F2F2F7]/70 pl-9 pr-3 text-[14px] outline-none transition-colors focus:border-[#15803D] focus:bg-white dark:border-[#1E3529] dark:bg-[#0B1711] dark:focus:border-[#4ADE80]"
-              />
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {filterChips.map((chip) => {
-                const active = statusFilter === chip.value;
-                return (
-                  <button
-                    key={chip.value || "all"}
-                    type="button"
-                    onClick={() => setStatusFilter(chip.value)}
-                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
-                      active
-                        ? "bg-[#15803D] text-white dark:bg-[#4ADE80] dark:text-[#07110C]"
-                        : "bg-[#F2F2F7] text-[#3A3A3C] hover:bg-[#E5E5EA] dark:bg-[#0B1711] dark:text-[#CBD5CE] dark:hover:bg-[#162920]"
-                    }`}
-                  >
-                    <span>{chip.label}</span>
-                    <span className="tabular-nums opacity-80">({chip.count})</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Tabel Peserta (Responsif Desktop & Mobile) */}
-          <section className="overflow-hidden rounded-[14px] bg-white shadow-xs dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C6C6C8]/40 px-4 py-2.5 text-[12px] text-[#6B6B70] dark:border-[#1E3529] dark:text-[#9CAFA3]">
-              <span>
-                Menampilkan{" "}
-                <strong className="font-semibold text-black tabular-nums dark:text-[#F0FDF4]">
-                  {filteredPeserta.length}
-                </strong>{" "}
-                dari{" "}
-                <strong className="font-semibold text-black tabular-nums dark:text-[#F0FDF4]">
-                  {data.peserta.length}
-                </strong>{" "}
-                pendaftar
-              </span>
-              {filteredPeserta.length > 0 && (
-                <span className="text-[11px]">
-                  Ketuk baris untuk detail anggota & berkas
-                </span>
-              )}
-            </div>
-
-            {filteredPeserta.length === 0 ? (
-              <div className="p-8 text-center text-[14px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                {data.peserta.length === 0
-                  ? `Belum ada peserta yang terdaftar dari ${data.label}.`
-                  : "Tidak ada peserta yang cocok dengan pencarian atau filter."}
-              </div>
-            ) : (
-              <>
-                {/* Desktop Table */}
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full border-collapse text-left text-[13px]">
-                    <thead>
-                      <tr className="border-b border-[#C6C6C8]/50 bg-[#F2F2F7]/70 text-[11px] font-semibold uppercase tracking-wide text-[#6B6B70] dark:border-[#1E3529] dark:bg-[#0B1711] dark:text-[#9CAFA3]">
-                        <th className="w-11 px-4 py-2.5 text-center">No</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">Kode</th>
-                        <th className="px-3 py-2.5">Peserta / Tim</th>
-                        <th className="px-3 py-2.5">Cabang Lomba</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">Kamar</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">Berkas</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">Status</th>
-                        <th className="w-10 px-3 py-2.5" aria-label="Detail" />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#C6C6C8]/40 dark:divide-[#1E3529]">
-                      {filteredPeserta.map((item, idx) => {
-                        const statusMeta = getStatusMeta(item.status);
-                        const StatusIcon = statusMeta.icon;
-                        const expanded = expandedIds.has(item.id);
-                        const isTim = item.kategori === "tim";
-                        const hasRevisiNote =
-                          item.status === "menunggu_revisi" && Boolean(item.revisi_catatan);
-
-                        return (
-                          <React.Fragment key={item.id}>
-                            <tr
-                              onClick={() => toggleExpand(item.id)}
-                              className={`cursor-pointer transition-colors hover:bg-[#F2F2F7]/60 dark:hover:bg-[#162920]/60 ${
-                                expanded ? "bg-[#F2F2F7]/40 dark:bg-[#0B1711]/70" : ""
-                              }`}
-                            >
-                              <td className="px-4 py-3 text-center text-[12px] tabular-nums text-[#6B6B70] dark:text-[#9CAFA3]">
-                                {idx + 1}
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-3">
-                                <span className="font-mono-code rounded bg-[#F2F2F7] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#3A3A3C] dark:bg-[#0B1711] dark:text-[#CBD5CE]">
-                                  {item.kode_pendaftaran}
-                                </span>
-                              </td>
-                              <td className="px-3 py-3">
-                                <div className="font-semibold leading-snug text-black dark:text-[#F0FDF4]">
-                                  {item.nama_tim || item.nama_utama}
-                                </div>
-                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                                  {item.nama_tim && <span>Ketua: {item.nama_utama}</span>}
-                                  {isTim && item.anggota.length > 0 && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <Users className="h-3 w-3" aria-hidden="true" />
-                                      {item.anggota.length} orang
-                                    </span>
-                                  )}
-                                  {!isTim && <span>NIS {item.nis_utama_masked}</span>}
-                                </div>
-                              </td>
-                              <td className="px-3 py-3">
-                                <div className="font-medium text-[#166534] dark:text-[#86EFAC]">
-                                  {item.cabang_nama}
-                                </div>
-                                {item.kategori_pilihan && (
-                                  <div className="mt-0.5 text-[11px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                                    {item.kategori_pilihan}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-3 text-[12px] text-[#3A3A3C] dark:text-[#CBD5CE]">
-                                {item.asrama_utama}
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-3">
-                                <span
-                                  className={`inline-flex items-center gap-1 text-[12px] font-medium ${
-                                    item.berkas.lengkap
-                                      ? "text-[#166534] dark:text-[#86EFAC]"
-                                      : "text-amber-700 dark:text-amber-300"
-                                  }`}
-                                >
-                                  {item.berkas.lengkap ? (
-                                    <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  ) : (
-                                    <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />
-                                  )}
-                                  {item.berkas.lengkap ? "Lengkap" : "Belum"}
-                                </span>
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-3">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.className}`}
-                                >
-                                  <StatusIcon className="h-3 w-3" aria-hidden="true" />
-                                  {statusMeta.label}
-                                </span>
-                                {hasRevisiNote && (
-                                  <div className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                                    Ada catatan
-                                  </div>
-                                )}
-                              </td>
-                              <td className="px-3 py-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleExpand(item.id);
-                                  }}
-                                  aria-expanded={expanded}
-                                  aria-label={
-                                    expanded ? "Sembunyikan detail" : "Lihat detail"
-                                  }
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#6B6B70] hover:bg-[#E5E5EA]/70 dark:text-[#9CAFA3] dark:hover:bg-[#1E3529]"
-                                >
-                                  {expanded ? (
-                                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                                  ) : (
-                                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                                  )}
-                                </button>
-                              </td>
-                            </tr>
-                            {expanded && (
-                              <tr className="bg-[#F2F2F7]/50 dark:bg-[#0B1711]/80">
-                                <td colSpan={8} className="px-6 py-3.5">
-                                  <div className="grid gap-3 text-[12px] lg:grid-cols-2">
-                                    <div className="space-y-2">
-                                      <div>
-                                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6B6B70] dark:text-[#9CAFA3]">
-                                          Kelengkapan Berkas
-                                        </p>
-                                        <div className="mt-1 flex flex-wrap gap-2">
-                                          {item.berkas.kk && (
-                                              <button
-                                                type="button"
-                                                onClick={() => openMediaPreview(item, "kk")}
-                                                className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#166534] underline-offset-2 transition-colors hover:bg-[#CDE5D6] hover:underline dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#1A3D29]"
-                                              >
-                                                <Eye className="h-3 w-3" aria-hidden="true" />
-                                                Lihat KK
-                                              </button>
-)}
-                                          {item.berkas.wajib_naskah &&
-                                            (item.berkas.naskah ? (
-                                              <button
-                                                type="button"
-                                                onClick={() => openMediaPreview(item, "naskah")}
-                                                title={item.berkas.naskah_nama_file || undefined}
-                                                className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#166534] underline-offset-2 transition-colors hover:bg-[#CDE5D6] hover:underline dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#1A3D29]"
-                                              >
-                                                <Eye className="h-3 w-3" aria-hidden="true" />
-                                                Lihat Naskah
-                                              </button>
-                                            ) : (
-                                              <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                                Naskah: ✕ Belum
-                                              </span>
-                                            ))}
-                                        </div>
-                                      </div>
-
-                                      <p className="text-[11px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                                        NIS Utama:{" "}
-                                        <span className="font-mono-code text-black dark:text-[#F0FDF4]">
-                                          {item.nis_utama_masked}
-                                        </span>
-                                        {item.created_at && (
-                                          <> · Terdaftar {formatWaktu(item.created_at)}</>
-                                        )}
-                                      </p>
-
-                                      {hasRevisiNote && (
-                                        <div className="rounded-[8px] bg-amber-50 px-3 py-2 text-[12px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                                          <span className="font-semibold">
-                                            Catatan panitia:
-                                          </span>{" "}
-                                          {item.revisi_catatan}
-                                        </div>
-                                      )}
-                                    </div>
-
-                                    {item.anggota.length > 0 && (
-                                      <div>
-                                        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#6B6B70] dark:text-[#9CAFA3]">
-                                          Daftar Anggota ({item.anggota.length} orang)
-                                        </p>
-                                        <div className="overflow-hidden rounded-[8px] border border-[#C6C6C8]/50 bg-white dark:border-[#1E3529] dark:bg-[#101E17]">
-                                          <table className="w-full text-[12px]">
-                                            <tbody className="divide-y divide-[#C6C6C8]/40 dark:divide-[#1E3529]">
-                                              {item.anggota.map((a) => (
-                                                <tr key={`${item.id}-${a.urutan}`}>
-                                                  <td className="px-2.5 py-1.5 font-medium">
-                                                    {a.nama}
-                                                    {a.peran && (
-                                                      <span className="ml-1 text-[11px] font-normal text-[#6B6B70] dark:text-[#9CAFA3]">
-                                                        ({a.peran})
-                                                      </span>
-                                                    )}
-                                                  </td>
-                                                  <td className="whitespace-nowrap px-2 py-1.5 text-[#6B6B70] dark:text-[#9CAFA3]">
-                                                    {a.asrama}
-                                                  </td>
-                                                  <td className="whitespace-nowrap px-2 py-1.5 font-mono-code text-[11px] tabular-nums text-[#6B6B70] dark:text-[#9CAFA3]">
-                                                    {a.nis_masked}
-                                                  </td>
-                                                  <td className="whitespace-nowrap px-2.5 py-1.5 text-right text-[11px]">
-                                                    {a.has_kts ? (
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => openMediaPreview(item, "kts", a)}
-                                                        className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2 py-0.5 font-semibold text-[#166534] transition-colors hover:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#1A3D29]"
-                                                      >
-                                                        <Eye className="h-3 w-3" aria-hidden="true" />
-                                                        Lihat KTS
-                                                      </button>
-                                                    ) : null}
-                                                  </td>
-                                                </tr>
-                                              ))}
-                                            </tbody>
-                                          </table>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Mobile Compact Table-List (tanpa scroll samping) */}
-                <div className="divide-y divide-[#C6C6C8]/45 md:hidden dark:divide-[#1E3529]">
-                  {filteredPeserta.map((item, idx) => {
-                    const statusMeta = getStatusMeta(item.status);
-                    const StatusIcon = statusMeta.icon;
-                    const expanded = expandedIds.has(item.id);
-                    const isTim = item.kategori === "tim";
-                    const hasRevisiNote =
-                      item.status === "menunggu_revisi" && Boolean(item.revisi_catatan);
-
-                    return (
-                      <div key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(item.id)}
-                          aria-expanded={expanded}
-                          className={`flex w-full items-start gap-2.5 px-3.5 py-3 text-left transition-colors active:bg-[#F2F2F7] dark:active:bg-[#162920] ${
-                            expanded ? "bg-[#F2F2F7]/50 dark:bg-[#0B1711]/70" : ""
-                          }`}
-                        >
-                          <span className="mt-0.5 w-5 shrink-0 text-center text-[11px] font-medium tabular-nums text-[#6B6B70] dark:text-[#9CAFA3]">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="truncate text-[14px] font-semibold leading-snug text-black dark:text-[#F0FDF4]">
-                                {item.nama_tim || item.nama_utama}
-                              </span>
-                              <span
-                                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusMeta.className}`}
-                              >
-                                <StatusIcon className="h-2.5 w-2.5" aria-hidden="true" />
-                                {statusMeta.label}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                              <span className="font-medium text-[#166534] dark:text-[#86EFAC]">
-                                {item.cabang_nama}
-                                {item.kategori_pilihan ? ` · ${item.kategori_pilihan}` : ""}
-                              </span>
-                              <span>·</span>
-                              <span>{item.asrama_utama}</span>
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                              <span className="font-mono-code tabular-nums">
-                                {item.kode_pendaftaran}
-                              </span>
-                              {isTim && item.anggota.length > 0 && (
-                                <span className="inline-flex items-center gap-0.5">
-                                  <Users className="h-3 w-3" aria-hidden="true" />
-                                  {item.anggota.length}
-                                </span>
-                              )}
-                              <span
-                                className={`inline-flex items-center gap-0.5 font-medium ${
-                                  item.berkas.lengkap
-                                    ? "text-[#166534] dark:text-[#86EFAC]"
-                                    : "text-amber-700 dark:text-amber-300"
-                                }`}
-                              >
-                                {item.berkas.lengkap ? (
-                                  <FileCheck2 className="h-3 w-3" aria-hidden="true" />
-                                ) : (
-                                  <FileWarning className="h-3 w-3" aria-hidden="true" />
-                                )}
-                                {item.berkas.lengkap ? "Lengkap" : "Belum"}
-                              </span>
-                              {hasRevisiNote && (
-                                <span className="font-medium text-amber-700 dark:text-amber-300">
-                                  • Ada catatan
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <span className="mt-1 shrink-0 text-[#6B6B70] dark:text-[#9CAFA3]">
-                            {expanded ? (
-                              <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                            )}
-                          </span>
-                        </button>
-
-                        {expanded && (
-                          <div className="space-y-2.5 border-t border-[#C6C6C8]/30 bg-[#F2F2F7]/60 px-3.5 py-3 pl-10 text-[12px] dark:border-[#1E3529]/70 dark:bg-[#0B1711]/80">
-                            <div className="flex flex-wrap gap-1.5 text-[11px]">
-                              {item.berkas.kk && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openMediaPreview(item, "kk")}
-                                    className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 font-semibold text-[#166534] transition-colors active:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC]"
-                                  >
-                                    <Eye className="h-3 w-3" aria-hidden="true" />
-                                    Lihat KK
-                                  </button>
-)}
-                              {item.berkas.wajib_naskah &&
-                                (item.berkas.naskah ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => openMediaPreview(item, "naskah")}
-                                    title={item.berkas.naskah_nama_file || undefined}
-                                    className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 font-semibold text-[#166534] transition-colors active:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC]"
-                                  >
-                                    <Eye className="h-3 w-3" aria-hidden="true" />
-                                    Lihat Naskah
-                                  </button>
-                                ) : (
-                                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                    Naskah: ✕
-                                  </span>
-                                ))}
-                            </div>
-
-                            {item.nama_tim && (
-                              <p className="text-[11px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                                Ketua: <strong className="text-black dark:text-[#F0FDF4]">{item.nama_utama}</strong>
-                              </p>
-                            )}
-
-                            <p className="text-[11px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                              NIS Utama:{" "}
-                              <span className="font-mono-code text-black dark:text-[#F0FDF4]">
-                                {item.nis_utama_masked}
-                              </span>
-                              {item.created_at && (
-                                <> · {formatWaktu(item.created_at)}</>
-                              )}
-                            </p>
-
-                            {item.anggota.length > 0 && (
-                              <div className="space-y-1 rounded-[8px] border border-[#C6C6C8]/40 bg-white p-2 dark:border-[#1E3529] dark:bg-[#101E17]">
-                                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6B6B70] dark:text-[#9CAFA3]">
-                                  Anggota ({item.anggota.length})
-                                </p>
-                                <ul className="divide-y divide-[#C6C6C8]/30 text-[11px] dark:divide-[#1E3529]">
-                                  {item.anggota.map((a) => (
-                                    <li
-                                      key={`${item.id}-${a.urutan}`}
-                                      className="flex items-center justify-between gap-2 py-1"
-                                    >
-                                      <span className="min-w-0 truncate">
-                                        <strong className="font-medium">{a.nama}</strong>
-                                        {a.peran ? ` (${a.peran})` : ""}
-                                      </span>
-                                      <span className="flex shrink-0 items-center gap-1.5 text-[#6B6B70] tabular-nums dark:text-[#9CAFA3]">
-                                        <span>{a.asrama}</span>
-                                        {a.has_kts ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => openMediaPreview(item, "kts", a)}
-                                            className="inline-flex items-center gap-0.5 rounded-full bg-[#E3F1E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#166534] active:bg-[#CDE5D6] dark:bg-[#122D1E] dark:text-[#86EFAC]"
-                                          >
-                                            <Eye className="h-2.5 w-2.5" aria-hidden="true" />
-                                            KTS
-                                          </button>
-                                        ) : null}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                            {hasRevisiNote && (
-                              <div className="rounded-[8px] bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                                <span className="font-semibold">Catatan panitia:</span>{" "}
-                                {item.revisi_catatan}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </section>
-
-          <footer className="pb-4 pt-2 text-center text-[11px] leading-relaxed text-[#6B6B70] dark:text-[#9CAFA3]">
-            Halaman ini bersifat baca-saja dan hanya menampilkan data serta berkas untuk{" "}
-            {data.label}. Jika ada kesalahan data atau media, segera hubungi panitia dengan
-            menyebutkan kode pendaftaran.
+          <footer className="pb-4 pt-1 text-center text-[11.5px] text-[#6B6B70] dark:text-[#9CAFA3]">
+            Rekap {data.label} · Update otomatis
           </footer>
         </motion.div>
 
