@@ -10,13 +10,18 @@ import {
   validateImageFile,
   validateNaskahFile,
 } from "../lib/security";
-import { deleteFromGDrive, uploadToGDrive } from "../lib/gdrive";
+import { deleteFromGDrive, downloadFromGDrive, uploadToGDrive } from "../lib/gdrive";
 import { lookupSantriFromPesantren } from "../lib/santri";
 import {
   applyRegistrationUpdate,
   hashRevisionToken,
   RegistrationUpdateError,
 } from "../lib/registration-update";
+import {
+  formatAsramaLabel,
+  hashAsramaToken,
+  verifyAsramaToken,
+} from "../lib/asrama-link";
 
 export const publicRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -843,3 +848,357 @@ publicRoutes.post("/revisi/:token", async (c) => {
     );
   }
 });
+
+async function resolveVerifiedAsramaDaerah(
+  env: Env,
+  rawToken: string
+): Promise<{ ok: true; daerah: string } | { ok: false; status: 404 | 500; error: string }> {
+  const token = cleanText(rawToken, 128);
+  if (!token || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+    return {
+      ok: false,
+      status: 404,
+      error: "Link rekap asrama tidak valid atau telah dicabut panitia.",
+    };
+  }
+
+  const tokenHash = await hashAsramaToken(token);
+  const link = await env.DB.prepare(
+    `SELECT daerah, token_nonce, created_at
+     FROM asrama_links
+     WHERE token_hash = ?`
+  )
+    .bind(tokenHash)
+    .first<{ daerah: string; token_nonce: string; created_at: string }>();
+
+  if (!link) {
+    return {
+      ok: false,
+      status: 404,
+      error: "Link rekap asrama tidak valid atau telah dicabut panitia.",
+    };
+  }
+
+  let valid = false;
+  try {
+    valid = await verifyAsramaToken(link.daerah, link.token_nonce, token, env.SESSION_SECRET);
+  } catch {
+    return { ok: false, status: 500, error: "Konfigurasi server belum siap." };
+  }
+  if (!valid) {
+    return {
+      ok: false,
+      status: 404,
+      error: "Link rekap asrama tidak valid atau telah dicabut panitia.",
+    };
+  }
+
+  return { ok: true, daerah: link.daerah };
+}
+
+publicRoutes.get("/asrama/:token", async (c) => {
+  c.header("Cache-Control", "no-store, no-cache, must-revalidate");
+  c.header("Pragma", "no-cache");
+
+  const resolved = await resolveVerifiedAsramaDaerah(c.env, c.req.param("token") ?? "");
+  if (!resolved.ok) {
+    return c.json({ ok: false, error: resolved.error }, resolved.status);
+  }
+
+  const settings = await getSettingsMap(c.env.DB);
+  const daerah = resolved.daerah;
+  const label = formatAsramaLabel(daerah);
+
+  const { results: rows } = await c.env.DB.prepare(
+    `SELECT
+       p.id,
+       p.kode_pendaftaran,
+       p.cabang_id,
+       c.nama AS cabang_nama,
+       c.kategori,
+       c.wajib_kk,
+       c.wajib_naskah,
+       p.kategori_pilihan,
+       p.nama_tim,
+       p.nama_utama,
+       p.asrama_utama,
+       p.nis_utama,
+       p.status,
+       p.revisi_catatan,
+       p.kk_file_id,
+       p.naskah_file_id,
+       p.naskah_nama_file,
+       p.created_at,
+       p.updated_at
+     FROM pendaftaran p
+     JOIN cabang_lomba c ON c.id = p.cabang_id
+     WHERE p.daerah = ?
+     ORDER BY c.nama ASC, p.created_at DESC, p.id DESC`
+  )
+    .bind(daerah)
+    .all<{
+      id: number;
+      kode_pendaftaran: string;
+      cabang_id: number;
+      cabang_nama: string;
+      kategori: string;
+      wajib_kk: number;
+      wajib_naskah: number;
+      kategori_pilihan: string | null;
+      nama_tim: string | null;
+      nama_utama: string;
+      asrama_utama: string;
+      nis_utama: string;
+      status: string;
+      revisi_catatan: string;
+      kk_file_id: string | null;
+      naskah_file_id: string | null;
+      naskah_nama_file: string | null;
+      created_at: string;
+      updated_at: string | null;
+    }>();
+
+  const { results: anggotaRows } = await c.env.DB.prepare(
+    `SELECT
+       a.pendaftaran_id,
+       a.urutan,
+       a.nama,
+       a.asrama,
+       a.peran,
+       a.nis,
+       a.kts_file_id
+     FROM peserta_anggota a
+     JOIN pendaftaran p ON p.id = a.pendaftaran_id
+     WHERE p.daerah = ?
+     ORDER BY a.pendaftaran_id ASC, a.urutan ASC`
+  )
+    .bind(daerah)
+    .all<{
+      pendaftaran_id: number;
+      urutan: number;
+      nama: string;
+      asrama: string;
+      peran: string | null;
+      nis: string;
+      kts_file_id: string | null;
+    }>();
+
+  const anggotaMap = new Map<
+    number,
+    Array<{
+      urutan: number;
+      nama: string;
+      asrama: string;
+      peran: string | null;
+      nis_masked: string;
+      has_kts: boolean;
+    }>
+  >();
+  for (const a of anggotaRows) {
+    const list = anggotaMap.get(a.pendaftaran_id) ?? [];
+    list.push({
+      urutan: a.urutan,
+      nama: a.nama,
+      asrama: a.asrama,
+      peran: a.peran,
+      nis_masked: maskNis(a.nis),
+      has_kts: Boolean(a.kts_file_id),
+    });
+    anggotaMap.set(a.pendaftaran_id, list);
+  }
+
+  const ringkasan = {
+    total: rows.length,
+    terdaftar: 0,
+    terverifikasi: 0,
+    ditolak: 0,
+    menunggu_revisi: 0,
+  };
+
+  const countByCabang = new Map<string, number>();
+  const peserta = rows.map((r) => {
+    if (r.status === "terverifikasi") ringkasan.terverifikasi++;
+    else if (r.status === "ditolak") ringkasan.ditolak++;
+    else if (r.status === "menunggu_revisi") ringkasan.menunggu_revisi++;
+    else ringkasan.terdaftar++;
+
+    const key = `${r.cabang_id}::${r.kategori_pilihan || ""}`;
+    countByCabang.set(key, (countByCabang.get(key) ?? 0) + 1);
+
+    const anggota = anggotaMap.get(r.id) ?? [];
+    const hasAllKts = anggota.length > 0 && anggota.every((a) => a.has_kts);
+    const hasKk = r.wajib_kk ? Boolean(r.kk_file_id) : true;
+    const hasNaskah = r.wajib_naskah ? Boolean(r.naskah_file_id) : true;
+
+    return {
+      id: r.id,
+      kode_pendaftaran: r.kode_pendaftaran,
+      cabang_id: r.cabang_id,
+      cabang_nama: r.cabang_nama,
+      kategori: r.kategori,
+      kategori_pilihan: r.kategori_pilihan || "",
+      nama_tim: r.nama_tim || "",
+      nama_utama: r.nama_utama,
+      asrama_utama: r.asrama_utama,
+      nis_utama_masked: maskNis(r.nis_utama),
+      status: r.status,
+      revisi_catatan: r.status === "menunggu_revisi" ? r.revisi_catatan || "" : "",
+      berkas: {
+        kts: hasAllKts,
+        kk: Boolean(r.kk_file_id),
+        wajib_kk: Boolean(r.wajib_kk),
+        naskah: Boolean(r.naskah_file_id),
+        wajib_naskah: Boolean(r.wajib_naskah),
+        naskah_nama_file: r.naskah_nama_file || "",
+        lengkap: hasAllKts && hasKk && hasNaskah,
+      },
+      anggota,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    };
+  });
+
+  const { results: activeCabang } = await c.env.DB.prepare(
+    `SELECT id, nama, kategori, kategori_opsi, batas_daerah
+     FROM cabang_lomba
+     WHERE aktif = 1
+     ORDER BY nama ASC`
+  ).all<{
+    id: number;
+    nama: string;
+    kategori: string;
+    kategori_opsi: string;
+    batas_daerah: number;
+  }>();
+
+  const sisaKuota = activeCabang.map((cab) => {
+    const opsiList = parseOpsiList(cab.kategori_opsi);
+    if (opsiList.length === 0) {
+      const terpakai = countByCabang.get(`${cab.id}::`) ?? 0;
+      return {
+        cabang_id: cab.id,
+        cabang_nama: cab.nama,
+        kategori: cab.kategori,
+        batas_daerah: cab.batas_daerah,
+        terpakai,
+        sisa: cab.batas_daerah > 0 ? Math.max(0, cab.batas_daerah - terpakai) : null,
+        opsi: [] as Array<{ label: string; terpakai: number; sisa: number | null }>,
+      };
+    }
+
+    const opsi = opsiList.map((opt) => {
+      const terpakai = countByCabang.get(`${cab.id}::${opt}`) ?? 0;
+      return {
+        label: opt,
+        terpakai,
+        sisa: cab.batas_daerah > 0 ? Math.max(0, cab.batas_daerah - terpakai) : null,
+      };
+    });
+    const totalTerpakai = opsi.reduce((sum, o) => sum + o.terpakai, 0);
+    return {
+      cabang_id: cab.id,
+      cabang_nama: cab.nama,
+      kategori: cab.kategori,
+      batas_daerah: cab.batas_daerah,
+      terpakai: totalTerpakai,
+      sisa: null as number | null,
+      opsi,
+    };
+  });
+
+  return c.json({
+    ok: true,
+    judul_acara: settings.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
+    daerah,
+    label,
+    diperbarui_pada: new Date().toISOString(),
+    ringkasan,
+    peserta,
+    sisa_kuota: sisaKuota,
+  });
+});
+
+// Proxy media khusus rekap asrama agar koordinator dapat memeriksa berkas tanpa membuka URL Drive/file_id
+async function serveAsramaMedia(
+  c: import("hono").Context<{ Bindings: Env; Variables: Variables }>,
+  kind: string,
+  urutanRaw?: string
+) {
+  c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
+  c.header("Pragma", "no-cache");
+
+  const resolved = await resolveVerifiedAsramaDaerah(c.env, c.req.param("token") ?? "");
+  if (!resolved.ok) {
+    return c.json({ ok: false, error: resolved.error }, resolved.status);
+  }
+
+  const pendaftaranId = Number(c.req.param("pendaftaranId"));
+  if (!Number.isInteger(pendaftaranId) || pendaftaranId <= 0) {
+    return c.json({ ok: false, error: "ID pendaftaran tidak valid." }, 400);
+  }
+
+  let fileId: string | null = null;
+  if (kind === "kk" || kind === "naskah") {
+    const col = kind === "kk" ? "kk_file_id" : "naskah_file_id";
+    const row = await c.env.DB.prepare(
+      `SELECT ${col} AS file_id
+       FROM pendaftaran
+       WHERE id = ? AND daerah = ?`
+    )
+      .bind(pendaftaranId, resolved.daerah)
+      .first<{ file_id: string | null }>();
+    fileId = row?.file_id ?? null;
+  } else if (kind === "kts") {
+    const urutan = Number(urutanRaw);
+    if (!Number.isInteger(urutan) || urutan <= 0) {
+      return c.json({ ok: false, error: "Nomor urutan anggota tidak valid." }, 400);
+    }
+    const row = await c.env.DB.prepare(
+      `SELECT a.kts_file_id AS file_id
+       FROM peserta_anggota a
+       JOIN pendaftaran p ON p.id = a.pendaftaran_id
+       WHERE p.id = ? AND p.daerah = ? AND a.urutan = ?`
+    )
+      .bind(pendaftaranId, resolved.daerah, urutan)
+      .first<{ file_id: string | null }>();
+    fileId = row?.file_id ?? null;
+  } else {
+    return c.json({ ok: false, error: "Jenis berkas tidak valid." }, 400);
+  }
+
+  if (!fileId) {
+    return c.json({ ok: false, error: "Berkas tidak ditemukan." }, 404);
+  }
+
+  try {
+    const file = await downloadFromGDrive(c.env, fileId);
+    const safeFileName = file.fileName.replace(/["\\\r\n]/g, "_");
+    const buffer = file.bytes.buffer.slice(
+      file.bytes.byteOffset,
+      file.bytes.byteOffset + file.bytes.byteLength
+    ) as ArrayBuffer;
+
+    return new Response(buffer, {
+      headers: {
+        "Content-Type": file.mimeType,
+        "Content-Disposition": `inline; filename="${safeFileName}"`,
+        "Cache-Control": "private, no-store, no-cache, must-revalidate",
+        Pragma: "no-cache",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Gagal memuat berkas.";
+    return c.json({ ok: false, error: msg }, 502);
+  }
+}
+
+publicRoutes.get("/asrama/:token/media/:pendaftaranId/kk", (c) =>
+  serveAsramaMedia(c, "kk")
+);
+publicRoutes.get("/asrama/:token/media/:pendaftaranId/naskah", (c) =>
+  serveAsramaMedia(c, "naskah")
+);
+publicRoutes.get("/asrama/:token/media/:pendaftaranId/kts/:urutan", (c) =>
+  serveAsramaMedia(c, "kts", c.req.param("urutan"))
+);

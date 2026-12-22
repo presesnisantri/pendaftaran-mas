@@ -27,6 +27,13 @@ import {
   generateRevisionToken,
   RegistrationUpdateError,
 } from "../lib/registration-update";
+import {
+  buildAsramaRecapPath,
+  deriveAsramaToken,
+  formatAsramaLabel,
+  generateAsramaNonce,
+  hashAsramaToken,
+} from "../lib/asrama-link";
 
 export const adminRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -586,6 +593,105 @@ adminRoutes.delete("/pendaftaran/:id/revisi-link", async (c) => {
     .bind(id)
     .run();
 
+  return c.json({ ok: true });
+});
+
+adminRoutes.get("/asrama-links/:daerah", async (c) => {
+  const rawDaerah = decodeURIComponent(c.req.param("daerah") || "");
+  const daerah = cleanDaerahCode(rawDaerah);
+  if (!daerah) {
+    return c.json({ ok: false, error: "Kode asrama tidak valid." }, 400);
+  }
+
+  const label = formatAsramaLabel(daerah);
+  const row = await c.env.DB.prepare(
+    `SELECT daerah, token_nonce, created_at
+     FROM asrama_links
+     WHERE daerah = ?`
+  )
+    .bind(daerah)
+    .first<{ daerah: string; token_nonce: string; created_at: string }>();
+
+  if (!row) {
+    return c.json({ ok: true, exists: false, daerah, label });
+  }
+
+  try {
+    const token = await deriveAsramaToken(row.daerah, row.token_nonce, c.env.SESSION_SECRET);
+    return c.json({
+      ok: true,
+      exists: true,
+      daerah: row.daerah,
+      label,
+      url: buildAsramaRecapPath(row.daerah, token),
+      created_at: row.created_at,
+    });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : "Gagal membuat URL link asrama." },
+      500
+    );
+  }
+});
+
+adminRoutes.post("/asrama-links/:daerah", async (c) => {
+  const rawDaerah = decodeURIComponent(c.req.param("daerah") || "");
+  const daerah = cleanDaerahCode(rawDaerah);
+  if (!daerah) {
+    return c.json({ ok: false, error: "Kode asrama tidak valid." }, 400);
+  }
+
+  const settingsRow = await c.env.DB.prepare(
+    "SELECT value FROM app_settings WHERE key = 'daerah_list'"
+  ).first<{ value: string }>();
+  const allowedList = parseDaerahList(settingsRow?.value);
+  if (!allowedList.includes(daerah)) {
+    return c.json({ ok: false, error: "Asrama tidak terdaftar di pengaturan." }, 404);
+  }
+
+  const label = formatAsramaLabel(daerah);
+  const nonce = generateAsramaNonce();
+  const createdAt = new Date().toISOString();
+
+  try {
+    const token = await deriveAsramaToken(daerah, nonce, c.env.SESSION_SECRET);
+    const tokenHash = await hashAsramaToken(token);
+
+    await c.env.DB.prepare(
+      `INSERT INTO asrama_links (daerah, token_nonce, token_hash, created_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(daerah) DO UPDATE SET
+         token_nonce = excluded.token_nonce,
+         token_hash = excluded.token_hash,
+         created_at = excluded.created_at`
+    )
+      .bind(daerah, nonce, tokenHash, createdAt)
+      .run();
+
+    return c.json({
+      ok: true,
+      exists: true,
+      daerah,
+      label,
+      url: buildAsramaRecapPath(daerah, token),
+      created_at: createdAt,
+    });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : "Gagal membuat link asrama." },
+      500
+    );
+  }
+});
+
+adminRoutes.delete("/asrama-links/:daerah", async (c) => {
+  const rawDaerah = decodeURIComponent(c.req.param("daerah") || "");
+  const daerah = cleanDaerahCode(rawDaerah);
+  if (!daerah) {
+    return c.json({ ok: false, error: "Kode asrama tidak valid." }, 400);
+  }
+
+  await c.env.DB.prepare("DELETE FROM asrama_links WHERE daerah = ?").bind(daerah).run();
   return c.json({ ok: true });
 });
 

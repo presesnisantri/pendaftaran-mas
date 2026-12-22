@@ -4,6 +4,7 @@ import { apiJson } from "@/lib/api";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { ProofPage } from "@/pages/ProofPage";
 import { EditRegistrationPage } from "@/pages/EditRegistrationPage";
+import { AsramaRecapPage } from "@/pages/AsramaRecapPage";
 import { AdminLoginPage } from "@/pages/AdminLoginPage";
 import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
 
@@ -58,6 +59,16 @@ export function App() {
       .filter(Boolean);
     const token = decodeURIComponent(parts.length >= 2 ? parts[1] : parts[0] || "");
     return <EditRegistrationPage token={token} onNavigate={navigate} />;
+  }
+
+  if (pathname.startsWith("/rekap/")) {
+    const parts = pathname
+      .replace(/^\/rekap\//, "")
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const token = decodeURIComponent(parts.length >= 2 ? parts[1] : parts[0] || "");
+    return <AsramaRecapPage token={token} />;
   }
 
   if (pathname.startsWith("/admin")) {

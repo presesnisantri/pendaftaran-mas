@@ -17,6 +17,7 @@ import {
   LogOut,
   MessageCircle,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Settings,
@@ -318,9 +319,97 @@ export function AdminDashboardPage({
   const [exportDialogOpen, setExportDialogOpen] = React.useState(false);
   const [exportDaerah, setExportDaerah] = React.useState<string>("all");
   const [exportCabangId, setExportCabangId] = React.useState<string>("all");
+  const [asramaLinkDialogOpen, setAsramaLinkDialogOpen] = React.useState(false);
+  const [asramaLinkLoading, setAsramaLinkLoading] = React.useState(false);
+  const [asramaLinkBusy, setAsramaLinkBusy] = React.useState(false);
+  const [asramaLinkData, setAsramaLinkData] = React.useState<{
+    exists: boolean;
+    daerah: string;
+    label: string;
+    url?: string;
+    created_at?: string;
+  } | null>(null);
   const [previewImage, setPreviewImage] = React.useState<{ url: string; title: string } | null>(
     null
   );
+
+  async function openAsramaLinkDialog(daerah: string) {
+    if (!daerah) return;
+    setAsramaLinkDialogOpen(true);
+    setAsramaLinkLoading(true);
+    setAsramaLinkData(null);
+    try {
+      const res = await apiJson<{
+        ok: boolean;
+        exists: boolean;
+        daerah: string;
+        label: string;
+        url?: string;
+        created_at?: string;
+      }>(`/api/admin/asrama-links/${encodeURIComponent(daerah)}`);
+      setAsramaLinkData(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal memuat link asrama.");
+      setAsramaLinkDialogOpen(false);
+    } finally {
+      setAsramaLinkLoading(false);
+    }
+  }
+
+  async function handleCreateOrRotateAsramaLink(daerah: string) {
+    if (!daerah || asramaLinkBusy) return;
+    setAsramaLinkBusy(true);
+    try {
+      const hadExisting = Boolean(asramaLinkData?.exists);
+      const res = await apiJson<{
+        ok: boolean;
+        exists: boolean;
+        daerah: string;
+        label: string;
+        url: string;
+        created_at: string;
+      }>(`/api/admin/asrama-links/${encodeURIComponent(daerah)}`, {
+        method: "POST",
+      });
+      setAsramaLinkData(res);
+      notify(
+        hadExisting
+          ? `Link ${res.label} diperbarui. Link lama tidak berlaku lagi.`
+          : `Link ${res.label} siap dibagikan.`
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal membuat link asrama.");
+    } finally {
+      setAsramaLinkBusy(false);
+    }
+  }
+
+  async function handleRevokeAsramaLink(daerah: string) {
+    if (!daerah || asramaLinkBusy) return;
+    setAsramaLinkBusy(true);
+    try {
+      await apiJson<{ ok: boolean }>(`/api/admin/asrama-links/${encodeURIComponent(daerah)}`, {
+        method: "DELETE",
+      });
+      setAsramaLinkData((prev) =>
+        prev ? { exists: false, daerah: prev.daerah, label: prev.label } : null
+      );
+      notify("Link rekap asrama berhasil dicabut.");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal mencabut link asrama.");
+    } finally {
+      setAsramaLinkBusy(false);
+    }
+  }
+
+  async function handleCopyText(text: string, successMsg: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(successMsg);
+    } catch {
+      notify("Gagal menyalin otomatis. Silakan salin manual.");
+    }
+  }
 
   function notify(msg: string) {
     setToastMsg(msg);
@@ -1369,16 +1458,30 @@ export function AdminDashboardPage({
                   />
                 </search>
 
-                <RippleButton
-                  variant="default"
-                  size="sm"
-                  onClick={() => setExportDialogOpen(true)}
-                  disabled={exportingExcel}
-                >
-                  <Download className="size-4" />{" "}
-                  {exportingExcel ? "Mengekspor..." : "Ekspor Excel"}
-                  <RippleButtonRipples />
-                </RippleButton>
+                <div className="flex shrink-0 items-center gap-2">
+                  {filterDaerah && (
+                    <RippleButton
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openAsramaLinkDialog(filterDaerah)}
+                      title={`Bagikan link rekap ${/^asrama\b/i.test(filterDaerah.trim()) ? filterDaerah.trim() : `Asrama ${filterDaerah}`}`}
+                    >
+                      <Link2 className="size-4" />
+                      Link Asrama
+                      <RippleButtonRipples />
+                    </RippleButton>
+                  )}
+                  <RippleButton
+                    variant="default"
+                    size="sm"
+                    onClick={() => setExportDialogOpen(true)}
+                    disabled={exportingExcel}
+                  >
+                    <Download className="size-4" />{" "}
+                    {exportingExcel ? "Mengekspor..." : "Ekspor Excel"}
+                    <RippleButtonRipples />
+                  </RippleButton>
+                </div>
               </div>
 
               <div
@@ -3019,6 +3122,118 @@ export function AdminDashboardPage({
               </RippleButton>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* DIALOG LINK REKAP KOORDINATOR ASRAMA */}
+      <Dialog open={asramaLinkDialogOpen} onOpenChange={setAsramaLinkDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Link Rekap {asramaLinkData?.label || (filterDaerah ? `Asrama ${filterDaerah}` : "Asrama")}
+            </DialogTitle>
+            <DialogDescription>
+              Halaman baca-saja realtime khusus koordinator asrama ini. Tidak ada batas waktu hingga dibuat ulang atau dicabut.
+            </DialogDescription>
+          </DialogHeader>
+
+          {asramaLinkLoading ? (
+            <div className="flex items-center justify-center py-6">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : asramaLinkData?.exists && asramaLinkData.url ? (
+            (() => {
+              const fullUrl = `${window.location.origin}${asramaLinkData.url}`;
+              const waMessage = `Assalamu'alaikum,\nBerikut link rekap pendaftar *${asramaLinkData.label}* secara realtime (khusus baca):\n${fullUrl}\n\nMohon simpan dan jangan dibagikan ke asrama lain. Jika ada kesalahan data/berkas, silakan hubungi panitia.`;
+              return (
+                <div className="space-y-4 py-1">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      value={fullUrl}
+                      aria-label="URL link rekap asrama"
+                      className="font-mono text-xs"
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                    <RippleButton
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => window.open(fullUrl, "_blank", "noopener,noreferrer")}
+                      title="Buka halaman rekap"
+                    >
+                      <ExternalLink className="size-4" />
+                      <RippleButtonRipples />
+                    </RippleButton>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <RippleButton
+                      type="button"
+                      size="sm"
+                      onClick={() => handleCopyText(fullUrl, "Link rekap asrama disalin.")}
+                    >
+                      <Copy className="size-4" />
+                      Salin Link
+                      <RippleButtonRipples />
+                    </RippleButton>
+                    <RippleButton
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleCopyText(waMessage, "Pesan WhatsApp disalin.")}
+                    >
+                      <MessageCircle className="size-4" />
+                      Salin Pesan WA
+                      <RippleButtonRipples />
+                    </RippleButton>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t pt-3">
+                    <RippleButton
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={asramaLinkBusy}
+                      onClick={() => handleCreateOrRotateAsramaLink(asramaLinkData.daerah)}
+                    >
+                      <RefreshCw className={`size-3.5 ${asramaLinkBusy ? "animate-spin" : ""}`} />
+                      Buat Ulang
+                      <RippleButtonRipples />
+                    </RippleButton>
+                    <RippleButton
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={asramaLinkBusy}
+                      onClick={() => handleRevokeAsramaLink(asramaLinkData.daerah)}
+                    >
+                      <Trash2 className="size-3.5" />
+                      Cabut
+                      <RippleButtonRipples />
+                    </RippleButton>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="space-y-4 py-2 text-sm text-muted-foreground">
+              <p>
+                Belum ada link aktif untuk{" "}
+                <strong className="text-foreground">{asramaLinkData?.label || filterDaerah}</strong>.
+              </p>
+              <RippleButton
+                type="button"
+                className="w-full"
+                disabled={asramaLinkBusy || !asramaLinkData?.daerah}
+                onClick={() => asramaLinkData && handleCreateOrRotateAsramaLink(asramaLinkData.daerah)}
+              >
+                <Link2 className="size-4" />
+                {asramaLinkBusy ? "Membuat..." : "Buat Link Asrama"}
+                <RippleButtonRipples />
+              </RippleButton>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
