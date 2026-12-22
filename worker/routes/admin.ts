@@ -799,8 +799,18 @@ adminRoutes.get("/files/:fileId", async (c) => {
 });
 
 const BIODATA_BATCH = 10;
-const BIODATA_KOSONG_SQL =
-  "(a.tempat_lahir = '' OR a.tanggal_lahir = '' OR a.kecamatan = '' OR a.kota = '')";
+const BIODATA_FIELDS = [
+  ["tempat_lahir", "tempat lahir"],
+  ["tanggal_lahir", "tanggal lahir"],
+  ["nama_ayah", "nama ayah"],
+  ["alamat", "alamat (desa)"],
+  ["kecamatan", "kecamatan"],
+  ["kota", "kota/kabupaten"],
+] as const;
+const BIODATA_KOSONG_SQL = `(${BIODATA_FIELDS.map(([key]) => `a.${key} = ''`).join(" OR ")})`;
+const BIODATA_ISI_SQL = BIODATA_FIELDS.map(
+  ([key]) => `${key} = CASE WHEN ${key} = '' THEN ? ELSE ${key} END`
+).join(", ");
 
 adminRoutes.get("/biodata-kosong", async (c) => {
   const row = await c.env.DB.prepare(
@@ -840,7 +850,7 @@ adminRoutes.post("/lengkapi-biodata", async (c) => {
     return c.json(
       {
         ok: false,
-        error: "SIP belum mengirim data lahir dan alamat. Perbarui SIP di server terlebih dahulu.",
+        error: "SIP belum mengirim biodata lengkap. Perbarui SIP di server terlebih dahulu.",
       },
       409
     );
@@ -863,19 +873,15 @@ adminRoutes.post("/lengkapi-biodata", async (c) => {
       lewati(`Nama di SIP berbeda: ${s.nama}`);
       return;
     }
-    if (!s.tempat_lahir || !s.tanggal_lahir || !s.kecamatan || !s.kota) {
-      lewati("Data di SIP juga belum lengkap");
-    }
+    const kosongDiSip = BIODATA_FIELDS.filter(([key]) => !s[key]).map(([, label]) => label);
+    if (kosongDiSip.length > 0) lewati(`Kosong di SIP: ${kosongDiSip.join(", ")}`);
     // Syarat nis & nama menjaga data yang diedit admin di tengah proses
     updates.push(
       c.env.DB.prepare(
         `UPDATE peserta_anggota
-         SET tempat_lahir = CASE WHEN tempat_lahir = '' THEN ? ELSE tempat_lahir END,
-             tanggal_lahir = CASE WHEN tanggal_lahir = '' THEN ? ELSE tanggal_lahir END,
-             kecamatan = CASE WHEN kecamatan = '' THEN ? ELSE kecamatan END,
-             kota = CASE WHEN kota = '' THEN ? ELSE kota END
+         SET ${BIODATA_ISI_SQL}
          WHERE id = ? AND nis = ? AND nama = ?`
-      ).bind(s.tempat_lahir, s.tanggal_lahir, s.kecamatan, s.kota, m.id, m.nis, m.nama)
+      ).bind(...BIODATA_FIELDS.map(([key]) => s[key]), m.id, m.nis, m.nama)
     );
   });
 

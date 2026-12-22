@@ -51,6 +51,8 @@ Menjalankan ulang perintah di langkah 2 membuat key baru dan langsung mematikan 
     "asrama": "A-12",
     "tempat_lahir": "Lumajang",
     "tanggal_lahir": "2010-05-17",
+    "nama_ayah": "Budi Santoso",
+    "alamat": "Wonorejo",
     "kecamatan": "Kedungjajang",
     "kota": "Lumajang"
   }
@@ -59,9 +61,9 @@ Menjalankan ulang perintah di langkah 2 membuat key baru dan langsung mematikan 
 
 `daerah` dan `asrama` bernilai `null` bila santri belum punya kamar. Kode lain: `401` key salah, `403` key tanpa izin `santri:lookup`, `404` santri aktif tidak ditemukan, `422` NIS kosong, `429` lebih dari 300 permintaan per menit.
 
-Key ini hanya bisa memakai endpoint tersebut. NIK, KK, alamat rinci, dan data keluarga tidak bisa diakses dengannya.
+Key ini hanya bisa memakai endpoint tersebut. `alamat` hanya berisi nama desa. NIK, KK, jalan/RT-RW, dan data keluarga selain nama ayah tidak bisa diakses dengannya.
 
-Tempat/tanggal lahir, kecamatan, dan kota hanya disimpan di database dan muncul di detail serta ekspor admin. Endpoint publik `/api/public/santri/lookup` sengaja tidak mengembalikannya.
+Tempat/tanggal lahir, nama ayah, desa, kecamatan, dan kota hanya disimpan di database dan muncul di detail serta ekspor admin. Endpoint publik `/api/public/santri/lookup` sengaja tidak mengembalikannya.
 
 ## Melengkapi peserta lama
 

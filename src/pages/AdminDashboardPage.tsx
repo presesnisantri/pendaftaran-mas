@@ -2433,9 +2433,12 @@ export function AdminDashboardPage({
                                 Lahir: {[a.tempat_lahir, a.tanggal_lahir].filter(Boolean).join(", ")}
                               </p>
                             )}
-                            {(a.kecamatan || a.kota) && (
+                            {a.nama_ayah && (
+                              <p className="text-xs text-muted-foreground">Ayah: {a.nama_ayah}</p>
+                            )}
+                            {(a.alamat || a.kecamatan || a.kota) && (
                               <p className="text-xs text-muted-foreground">
-                                Asal: {[a.kecamatan, a.kota].filter(Boolean).join(", ")}
+                                Asal: {[a.alamat, a.kecamatan, a.kota].filter(Boolean).join(", ")}
                               </p>
                             )}
                             <div className="mt-2 flex flex-wrap items-center gap-3">

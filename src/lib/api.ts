@@ -172,6 +172,8 @@ export interface AnggotaRow {
   peran?: string;
   tempat_lahir?: string;
   tanggal_lahir?: string;
+  nama_ayah?: string;
+  alamat?: string;
   kecamatan?: string;
   kota?: string;
   kts_file_id: string;

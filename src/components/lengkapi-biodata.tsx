@@ -13,7 +13,7 @@ interface Dilewati {
   alasan: string;
 }
 
-/** Mengisi data lahir dan asal peserta lama dari SIP. Tidak tampil bila semua sudah lengkap. */
+/** Mengisi biodata peserta lama dari SIP. Tidak tampil bila semua sudah lengkap. */
 export function LengkapiBiodata() {
   const [kosong, setKosong] = React.useState<number | null>(null);
   const [diproses, setDiproses] = React.useState<number | null>(null);
@@ -72,8 +72,8 @@ export function LengkapiBiodata() {
           {berjalan
             ? `Mengambil data dari SIP: ${diproses} peserta diperiksa`
             : kosong === 0
-              ? "Data lahir dan asal semua peserta sudah lengkap."
-              : `${kosong} peserta belum punya data lahir atau asal yang lengkap.`}
+              ? "Biodata semua peserta sudah lengkap."
+              : `${kosong} peserta biodatanya belum lengkap.`}
         </p>
         {kosong > 0 && (
           <RippleButton type="button" variant="outline" size="sm" onClick={jalankan} disabled={berjalan}>

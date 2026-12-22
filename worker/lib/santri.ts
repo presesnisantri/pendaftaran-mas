@@ -110,7 +110,7 @@ export async function fetchSantri(
       alamat: cleanText(data.alamat, 250),
       kecamatan: cleanText(data.kecamatan, 80),
       kota: cleanText(data.kota, 80),
-      biodataTersedia: "tempat_lahir" in data && "kecamatan" in data,
+      biodataTersedia: "kecamatan" in data && "nama_ayah" in data && "alamat" in data,
     },
   };
 }
