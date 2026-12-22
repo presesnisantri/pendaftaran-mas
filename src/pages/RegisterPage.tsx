@@ -389,6 +389,10 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
     if (!selectedCabang || !selectedDaerah) return "Data cabang atau daerah belum lengkap.";
     const wajibUploadKts = Boolean(config?.settings.wajib_upload_kts);
 
+    if (selectedCabang.kategori === "tim" && members.length !== selectedCabang.max_anggota) {
+      return `Cabang ${selectedCabang.nama} wajib diisi ${selectedCabang.max_anggota} anggota tim (saat ini ${members.length} dari ${selectedCabang.max_anggota}).`;
+    }
+
     for (let i = 0; i < members.length; i++) {
       if (!members[i].santri) {
         return `Cari dan konfirmasi NIS peserta ke-${i + 1}, atau hapus peserta tersebut.`;
@@ -1406,7 +1410,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                           className="h-12 min-h-[48px] w-full rounded-[12px] bg-[#E3F1E8] text-[16px] font-semibold text-[#166534] hover:bg-[#d4eadb] active:scale-[0.99] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#193b28]"
                         >
                           <Plus className="h-4 w-4" aria-hidden="true" />
-                          Tambah Peserta
+                          Tambah Peserta ({members.length}/{selectedCabang.max_anggota})
                           <RippleButtonRipples />
                         </RippleButton>
                       )}

@@ -276,14 +276,18 @@ publicRoutes.post("/register", async (c) => {
     return c.json({ ok: false, error: "Data peserta harus berupa daftar." }, 400);
   }
 
-  if (rawAnggota.length < 1 || rawAnggota.length > cabang.max_anggota) {
+  if (cabang.kategori === "individu") {
+    if (rawAnggota.length !== 1) {
+      return c.json(
+        { ok: false, error: `Jumlah peserta untuk ${cabang.nama} harus 1 orang.` },
+        400
+      );
+    }
+  } else if (rawAnggota.length !== cabang.max_anggota) {
     return c.json(
       {
         ok: false,
-        error:
-          cabang.kategori === "individu"
-            ? `Jumlah peserta untuk ${cabang.nama} harus 1 orang.`
-            : `Jumlah peserta untuk ${cabang.nama} minimal 1 dan maksimal ${cabang.max_anggota} orang.`,
+        error: `Jumlah peserta untuk ${cabang.nama} wajib tepat ${cabang.max_anggota} orang.`,
       },
       400
     );

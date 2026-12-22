@@ -3251,7 +3251,7 @@ export function AdminDashboardPage({
                     className="mt-1.5"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Tidak ada batas minimal anggota (minimal 1 peserta per regu).
+                    Untuk cabang tim, jumlah anggota wajib tepat sesuai angka ini (tidak boleh kurang atau lebih).
                   </p>
                 </div>
                 <div>
