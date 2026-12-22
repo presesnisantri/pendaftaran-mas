@@ -133,11 +133,11 @@ const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = 
   },
   peserta: {
     title: "Peserta & Berkas",
-    subtitle: "Verifikasi data santri, foto KTS, KK, dan naskah lomba.",
+    subtitle: "Verifikasi data santri dan naskah lomba.",
   },
   cabang: {
     title: "Cabang Lomba",
-    subtitle: "Atur cabang lomba serta kewajiban upload KK dan Naskah.",
+    subtitle: "Atur cabang lomba serta kewajiban upload naskah.",
   },
   pengaturan: {
     title: "Pengaturan",
@@ -242,7 +242,6 @@ export function AdminDashboardPage({
   const [cabPeranAnggotaOpsi, setCabPeranAnggotaOpsi] = React.useState("");
   const [cabMax, setCabMax] = React.useState(3);
   const [cabNamaTimAktif, setCabNamaTimAktif] = React.useState(true);
-  const [cabWajibKk, setCabWajibKk] = React.useState(false);
   const [cabWajibNaskah, setCabWajibNaskah] = React.useState(false);
   const [cabBatasDaerah, setCabBatasDaerah] = React.useState(1);
   const [cabAktif, setCabAktif] = React.useState(true);
@@ -253,7 +252,6 @@ export function AdminDashboardPage({
   const [judulAcara, setJudulAcara] = React.useState("Musabaqah Akhirus Sanah (MAS)");
   const [pendaftaranDibuka, setPendaftaranDibuka] = React.useState(true);
   const [cetakKartuAktif, setCetakKartuAktif] = React.useState(false);
-  const [ktsLookupAktif, setKtsLookupAktif] = React.useState(false);
   const [waAktif, setWaAktif] = React.useState(false);
   const [waContacts, setWaContacts] = React.useState<WaContact[]>([
     { label: "Narahubung", nomor: "", pesan: "" },
@@ -511,7 +509,6 @@ export function AdminDashboardPage({
             judul_acara: string;
             pendaftaran_dibuka: boolean;
             cetak_kartu_aktif: boolean;
-            kts_lookup_aktif?: boolean;
             wa_aktif: boolean;
             wa_nomor: string;
             wa_label: string;
@@ -538,7 +535,6 @@ export function AdminDashboardPage({
       setJudulAcara(stg.settings.judul_acara);
       setPendaftaranDibuka(stg.settings.pendaftaran_dibuka);
       setCetakKartuAktif(stg.settings.cetak_kartu_aktif);
-      setKtsLookupAktif(Boolean(stg.settings.kts_lookup_aktif));
       setWaAktif(stg.settings.wa_aktif);
       const loadedContacts =
         stg.settings.wa_contacts && stg.settings.wa_contacts.length > 0
@@ -898,7 +894,6 @@ export function AdminDashboardPage({
     setCabPeranAnggotaOpsi("");
     setCabMax(3);
     setCabNamaTimAktif(true);
-    setCabWajibKk(false);
     setCabWajibNaskah(false);
     setCabBatasDaerah(1);
     setCabAktif(true);
@@ -914,7 +909,6 @@ export function AdminDashboardPage({
     setCabPeranAnggotaOpsi(c.peran_anggota_opsi || "");
     setCabMax(c.max_anggota);
     setCabNamaTimAktif(c.nama_tim_aktif !== 0);
-    setCabWajibKk(c.wajib_kk === 1);
     setCabWajibNaskah(c.wajib_naskah === 1);
     setCabBatasDaerah(c.batas_daerah ?? 1);
     setCabAktif(c.aktif === 1);
@@ -934,7 +928,6 @@ export function AdminDashboardPage({
         min_anggota: 1,
         max_anggota: cabMax,
         nama_tim_aktif: cabKategori === "tim" ? cabNamaTimAktif : false,
-        wajib_kk: cabWajibKk,
         wajib_naskah: cabWajibNaskah,
         batas_daerah: cabBatasDaerah,
         aktif: cabAktif,
@@ -1003,7 +996,6 @@ export function AdminDashboardPage({
           judul_acara: nextJudul,
           pendaftaran_dibuka: pendaftaranDibuka,
           cetak_kartu_aktif: cetakKartuAktif,
-          kts_lookup_aktif: ktsLookupAktif,
           wa_aktif: waAktif,
           wa_contacts: nextContacts,
           wa_pesan: nextWaPesan,
@@ -1088,8 +1080,6 @@ export function AdminDashboardPage({
           setPendaftaranDibuka={setPendaftaranDibuka}
           cetakKartuAktif={cetakKartuAktif}
           setCetakKartuAktif={setCetakKartuAktif}
-          ktsLookupAktif={ktsLookupAktif}
-          setKtsLookupAktif={setKtsLookupAktif}
           waAktif={waAktif}
           setWaAktif={setWaAktif}
           waContacts={waContacts}
@@ -1636,7 +1626,7 @@ export function AdminDashboardPage({
                     Pengaturan Cabang Lomba & Syarat Berkas
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Tentukan cabang mana yang wajib upload Foto KK dan Naskah (Word/PDF).
+                    Tentukan cabang mana yang wajib upload naskah (Word/PDF).
                   </p>
                 </div>
                 <RippleButton size="sm" onClick={openNewCabang}>
@@ -1681,11 +1671,6 @@ export function AdminDashboardPage({
                         <span className="rounded-md border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                           {c.kategori === "tim" ? `Tim (Maks ${c.max_anggota})` : "Individu"}
                         </span>
-                        {c.wajib_kk === 1 && (
-                          <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-                            Wajib KK
-                          </span>
-                        )}
                         {c.wajib_naskah === 1 && (
                           <span className="rounded-md border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-400">
                             Wajib Naskah
@@ -1780,22 +1765,6 @@ export function AdminDashboardPage({
                         id="sw_cetak"
                         checked={cetakKartuAktif}
                         onCheckedChange={setCetakKartuAktif}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-                      <div>
-                        <label htmlFor="sw_kts_lookup" className="text-sm font-medium">
-                          Aktifkan Isi Otomatis KTS (Scan QR / NIS)
-                        </label>
-                        <p className="text-xs text-muted-foreground">
-                          Jika dimatikan, kolom input NIS dan tombol Scan QR KTS disembunyikan dari form pendaftaran publik.
-                        </p>
-                      </div>
-                      <Switch
-                        id="sw_kts_lookup"
-                        checked={ktsLookupAktif}
-                        onCheckedChange={setKtsLookupAktif}
                       />
                     </div>
 
@@ -2183,7 +2152,7 @@ export function AdminDashboardPage({
 
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Identitas & Foto KTS Anggota
+                      Identitas Anggota
                     </h3>
                     <div className="mt-2 space-y-3">
                       {detailAnggota.map((a) => (
@@ -2231,7 +2200,7 @@ export function AdminDashboardPage({
                                 </>
                               ) : (
                                 <span className="inline-flex items-center rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                                  Terverifikasi via KTS
+                                  Data dari SIP
                                 </span>
                               )}
                             </div>
@@ -2499,6 +2468,7 @@ export function AdminDashboardPage({
                                   )}
                                 </div>
 
+                                {m.kts_file_id && (
                                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
                                   <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md border border-dashed px-3.5 py-2 text-xs font-medium hover:bg-muted sm:text-sm">
                                     <ImagePlus className="size-4" />
@@ -2546,13 +2516,13 @@ export function AdminDashboardPage({
                                     </span>
                                   )}
                                 </div>
+                                )}
                               </div>
                             );
                           })}
                         </div>
 
-                        {(detailReg.wajib_kk === 1 ||
-                          Boolean(detailReg.kk_file_id) ||
+                        {(Boolean(detailReg.kk_file_id) ||
                           detailReg.wajib_naskah === 1 ||
                           Boolean(detailReg.naskah_file_id)) && (
                           <div className="space-y-3 rounded-lg border p-4">
@@ -2560,7 +2530,7 @@ export function AdminDashboardPage({
                               Ganti Berkas Pendukung
                             </p>
                             <div className="grid gap-3 sm:grid-cols-2">
-                            {(detailReg.wajib_kk === 1 || Boolean(detailReg.kk_file_id)) && (
+                            {Boolean(detailReg.kk_file_id) && (
                               <div className="flex flex-wrap items-center gap-2.5">
                                 <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md border border-dashed px-3.5 py-2 text-xs font-medium hover:bg-muted sm:text-sm">
                                   <ImagePlus className="size-4" />
@@ -2746,7 +2716,7 @@ export function AdminDashboardPage({
                           id="rev_catatan_admin"
                           value={revCatatan}
                           onChange={(e) => setRevCatatan(e.target.value)}
-                          placeholder="Contoh: Foto KTS buram, mohon foto ulang."
+                          placeholder="Contoh: Naskah salah file, mohon unggah ulang."
                           className="mt-1 h-9"
                         />
                       </div>
@@ -2949,7 +2919,7 @@ export function AdminDashboardPage({
               {editingCabang ? "Edit Cabang Lomba" : "Tambah Cabang Lomba"}
             </DialogTitle>
             <DialogDescription>
-              Atur syarat KK, Naskah, serta format individu atau beregu/tim.
+              Atur syarat naskah serta format individu atau beregu/tim.
             </DialogDescription>
           </DialogHeader>
 
@@ -3083,12 +3053,6 @@ export function AdminDashboardPage({
                   />
                 </div>
               )}
-              <div className="flex items-center justify-between">
-                <label htmlFor="sw_kk" className="text-sm font-medium">
-                  Wajib Upload Foto KK
-                </label>
-                <Switch id="sw_kk" checked={cabWajibKk} onCheckedChange={setCabWajibKk} />
-              </div>
               <div className="flex items-center justify-between">
                 <label htmlFor="sw_naskah" className="text-sm font-medium">
                   Wajib Upload Naskah (Word/PDF)

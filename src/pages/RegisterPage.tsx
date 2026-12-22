@@ -5,21 +5,15 @@ import {
   Check,
   CheckCircle2,
   ChevronLeft,
-  ChevronRight,
   Copy,
   FileText,
-  ImagePlus,
   Loader2,
   Plus,
-  QrCode,
-  Search,
   Trash2,
 } from "lucide-react";
 import {
   apiJson,
   DAERAH_LIST,
-  isValidAsramaForDaerah,
-  lookupSantriByNis,
   type DaerahCode,
   type PublicCabang,
   type PublicConfig,
@@ -28,8 +22,7 @@ import {
 import { BrandLogoSvg } from "@/components/brand-logo";
 import { FloatingWaButton } from "@/components/floating-wa-button";
 import { AnnouncementWidget, CountdownWidget } from "@/components/dashboard-widgets";
-import { QrScannerModal } from "@/components/qr-scanner-modal";
-import { compressImageFile } from "@/lib/image-compress";
+import { SantriIdentity, SantriLookup } from "@/components/santri-lookup";
 import {
   RippleButton,
   RippleButtonRipples,
@@ -41,13 +34,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface MemberDraft {
-  nama: string;
-  asrama: string;
-  nis: string;
+  key: number;
+  santri: SantriProfile | null;
   peran: string;
-  ktsFile: File | null;
-  ktsPreview: string;
-  ktsVerified?: boolean;
 }
 
 const GREEN_SCOPE_STYLE = {
@@ -69,8 +58,10 @@ const PUBLIC_GROUP_CARD =
 
 const PUBLIC_DIVIDER = "ml-4 h-[0.5px] bg-[#C6C6C8]/80 dark:bg-[#262626]";
 
-function emptyMember(): MemberDraft {
-  return { nama: "", asrama: "", nis: "", peran: "", ktsFile: null, ktsPreview: "", ktsVerified: false };
+let memberKey = 0;
+
+function newMember(santri: SantriProfile | null = null): MemberDraft {
+  return { key: ++memberKey, santri, peran: "" };
 }
 
 function formatFileSize(bytes: number): string {
@@ -237,17 +228,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   const [loadingConfig, setLoadingConfig] = React.useState(true);
   const [configError, setConfigError] = React.useState("");
   const [showIntro, setShowIntro] = React.useState(true);
-  const [selectedDaerah, setSelectedDaerah] = React.useState<DaerahCode | null>(() => {
-    try {
-      const saved = window.sessionStorage.getItem("mas_selected_daerah");
-      if (saved && saved.trim()) {
-        return saved.trim().toUpperCase();
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return null;
-  });
+  const [selectedDaerah, setSelectedDaerah] = React.useState<DaerahCode | null>(null);
 
   const [selectedCabangId, setSelectedCabangId] = React.useState<number>(0);
   const [selectedKategoriPilihan, setSelectedKategoriPilihan] = React.useState("");
@@ -256,19 +237,13 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   selectedCabangIdRef.current = selectedCabangId;
   selectedKategoriRef.current = selectedKategoriPilihan;
   const [namaTim, setNamaTim] = React.useState("");
-  const [members, setMembers] = React.useState<MemberDraft[]>([emptyMember()]);
-  const [kkFile, setKkFile] = React.useState<File | null>(null);
-  const [kkPreview, setKkPreview] = React.useState("");
+  const [members, setMembers] = React.useState<MemberDraft[]>([]);
   const [naskahFile, setNaskahFile] = React.useState<File | null>(null);
 
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
   const [isReviewing, setIsReviewing] = React.useState(false);
   const [copiedCode, setCopiedCode] = React.useState(false);
-  const [lookupNis, setLookupNis] = React.useState("");
-  const [lookupLoading, setLookupLoading] = React.useState(false);
-  const [lookupError, setLookupError] = React.useState("");
-  const [scannerOpen, setScannerOpen] = React.useState(false);
   const [successData, setSuccessData] = React.useState<{
     kode_pendaftaran: string;
     cetak_kartu_aktif: boolean;
@@ -305,14 +280,6 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
           ? res.settings.daerah_list
           : [...DAERAH_LIST];
       setConfig({ settings: { ...res.settings, daerah_list: allowedList }, cabang: res.cabang });
-      if (daerah && !allowedList.includes(daerah)) {
-        setSelectedDaerah(null);
-        try {
-          window.sessionStorage.removeItem("mas_selected_daerah");
-        } catch {
-          // ignore storage errors
-        }
-      }
       if (res.cabang.length > 0) {
         const stillExists = res.cabang.find((c) => c.id === selectedCabangIdRef.current);
         const target = stillExists ?? res.cabang[0];
@@ -326,11 +293,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         if (target.kategori !== "tim" || target.nama_tim_aktif !== 1) {
           setNamaTim("");
         }
-        setMembers((prevMembers) => {
-          const next = prevMembers.slice(0, maxCount);
-          if (next.length === 0) next.push(emptyMember());
-          return next;
-        });
+        setMembers((prevMembers) => prevMembers.slice(0, maxCount));
       } else {
         setSelectedCabangId(0);
         setSelectedKategoriPilihan("");
@@ -347,120 +310,33 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
     void loadConfig(selectedDaerah);
   }, [selectedDaerah, loadConfig]);
 
-  function resetFormFields() {
+  function startWithSantri(santri: SantriProfile) {
+    setMembers([newMember(santri)]);
+    setSelectedDaerah(santri.daerah);
     setSubmitError("");
-    setIsReviewing(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  // Santri yang sama mendaftar cabang lain tanpa memasukkan NIS lagi
+  function startAnotherRegistration() {
+    setSubmitError("");
     setCopiedCode(false);
     setNamaTim("");
-    setMembers((prev) => {
-      prev.forEach((m) => {
-        if (m.ktsPreview) URL.revokeObjectURL(m.ktsPreview);
-      });
-      return [emptyMember()];
-    });
-    if (kkPreview) URL.revokeObjectURL(kkPreview);
-    setKkFile(null);
-    setKkPreview("");
     setNaskahFile(null);
+    setMembers((prev) => prev.slice(0, 1).map((m) => ({ ...m, peran: "" })));
     setSelectedKategoriPilihan(selectedCabang?.available_kategori[0] ?? "");
-  }
-
-  function handleSelectDaerah(daerah: DaerahCode) {
-    setSelectedDaerah(daerah);
-    setSubmitError("");
-    setIsReviewing(false);
     setSuccessData(null);
-    setMembers([emptyMember()]);
-    try {
-      window.sessionStorage.setItem("mas_selected_daerah", daerah);
-    } catch {
-      // ignore
-    }
+    window.scrollTo({ top: 0, behavior: "auto" });
   }
 
-  function handleResetDaerah() {
+  function backToNis() {
     setSelectedDaerah(null);
+    setMembers([]);
+    setNamaTim("");
+    setNaskahFile(null);
     setSubmitError("");
     setIsReviewing(false);
-    setLookupError("");
     setSuccessData(null);
-    try {
-      window.sessionStorage.removeItem("mas_selected_daerah");
-    } catch {
-      // ignore
-    }
-  }
-
-  function resolveDaerahFromSantri(santri: SantriProfile): DaerahCode | null {
-    const list =
-      config?.settings.daerah_list && config.settings.daerah_list.length > 0
-        ? config.settings.daerah_list
-        : [...DAERAH_LIST];
-
-    const direct = santri.daerah.trim().toLowerCase();
-    if (direct) {
-      const matched = list.find((d) => d.toLowerCase() === direct);
-      if (matched) return matched;
-    }
-
-    const asrama = santri.asrama.trim();
-    if (asrama) {
-      const matchedByAsrama = list.find((d) => isValidAsramaForDaerah(asrama, d));
-      if (matchedByAsrama) return matchedByAsrama;
-    }
-
-    return null;
-  }
-
-  async function handleLookupNis(rawNis: string) {
-    const cleaned = rawNis.trim();
-    if (!/^[A-Za-z0-9._-]{4,25}$/.test(cleaned)) {
-      setLookupError("Masukkan NIS yang valid (4-25 karakter huruf/angka sesuai KTS).");
-      return;
-    }
-
-    setLookupError("");
-    setLookupLoading(true);
-    try {
-      const santri = await lookupSantriByNis(cleaned);
-      const matchedDaerah = resolveDaerahFromSantri(santri);
-      if (!matchedDaerah) {
-        setLookupError(
-          "Data santri ditemukan, tetapi daerah asrama belum cocok dengan daftar aktif. Silakan pilih daerah secara manual."
-        );
-        return;
-      }
-
-      setSubmitError("");
-      setSuccessData(null);
-      setLookupNis("");
-      setMembers([
-        {
-          nama: santri.nama,
-          asrama: santri.asrama || `${matchedDaerah}-`,
-          nis: santri.nis,
-          peran: "",
-          ktsFile: null,
-          ktsPreview: "",
-          ktsVerified: true,
-        },
-      ]);
-      setSelectedDaerah(matchedDaerah);
-      try {
-        window.sessionStorage.setItem("mas_selected_daerah", matchedDaerah);
-      } catch {
-        // ignore
-      }
-      window.scrollTo({ top: 0, behavior: "auto" });
-    } catch (err) {
-      setLookupError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memeriksa NIS. Silakan pilih daerah secara manual."
-      );
-    } finally {
-      setLookupLoading(false);
-    }
   }
 
   const selectedCabang: PublicCabang | undefined = React.useMemo(
@@ -473,65 +349,28 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
     setSelectedKategoriPilihan(cabang.available_kategori[0] ?? "");
     setSubmitError("");
     const maxCount = cabang.kategori === "tim" ? cabang.max_anggota : 1;
-    setMembers((prev) => {
-      const next = prev.slice(0, maxCount).map((m) => ({
+    setMembers((prev) =>
+      prev.slice(0, maxCount).map((m) => ({
         ...m,
         peran: cabang.peran_anggota_list.includes(m.peran) ? m.peran : "",
-      }));
-      if (next.length === 0) next.push(emptyMember());
-      return next;
-    });
-    if (cabang.wajib_kk !== 1) {
-      if (kkPreview) URL.revokeObjectURL(kkPreview);
-      setKkFile(null);
-      setKkPreview("");
-    }
+      }))
+    );
     if (cabang.wajib_naskah !== 1) {
       setNaskahFile(null);
     }
   }
 
-  async function handleKtsChange(index: number, file: File | null) {
-    if (!file) return;
-    const compressed = await compressImageFile(file);
-    const previewUrl = URL.createObjectURL(compressed);
-    setMembers((prev) =>
-      prev.map((m, i) => {
-        if (i !== index) return m;
-        if (m.ktsPreview) URL.revokeObjectURL(m.ktsPreview);
-        return { ...m, ktsFile: compressed, ktsPreview: previewUrl };
-      })
-    );
-  }
-
-  async function handleKkChange(file: File | null) {
-    if (!file) return;
-    const compressed = await compressImageFile(file);
-    if (kkPreview) URL.revokeObjectURL(kkPreview);
-    setKkFile(compressed);
-    setKkPreview(URL.createObjectURL(compressed));
-  }
-
-  function updateMemberField(
-    index: number,
-    field: "nama" | "asrama" | "nis" | "peran",
-    value: string
-  ) {
-    setMembers((prev) => prev.map((m, i) => (i === index ? { ...m, [field]: value } : m)));
+  function updateMember(key: number, patch: Partial<MemberDraft>) {
+    setMembers((prev) => prev.map((m) => (m.key === key ? { ...m, ...patch } : m)));
   }
 
   function addMember() {
     if (!selectedCabang || members.length >= selectedCabang.max_anggota) return;
-    setMembers((prev) => [...prev, emptyMember()]);
+    setMembers((prev) => [...prev, newMember()]);
   }
 
-  function removeMember(index: number) {
-    if (!selectedCabang || members.length <= 1) return;
-    setMembers((prev) => {
-      const removed = prev[index];
-      if (removed?.ktsPreview) URL.revokeObjectURL(removed.ktsPreview);
-      return prev.filter((_, i) => i !== index);
-    });
+  function removeMember(key: number) {
+    setMembers((prev) => (prev.length > 1 ? prev.filter((m) => m.key !== key) : prev));
   }
 
   async function handleCopyCode(kode: string) {
@@ -548,8 +387,8 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
     if (!selectedCabang || !selectedDaerah) return "Data cabang atau daerah belum lengkap.";
 
     for (let i = 0; i < members.length; i++) {
-      if (!isValidAsramaForDaerah(members[i].asrama, selectedDaerah)) {
-        return `Asrama / Kamar peserta ke-${i + 1} harus diawali kode Daerah ${selectedDaerah} (contoh: ${selectedDaerah}-1, ${selectedDaerah} 2, ${selectedDaerah}01).`;
+      if (!members[i].santri) {
+        return `Cari dan konfirmasi NIS peserta ke-${i + 1}, atau hapus peserta tersebut.`;
       }
       if (selectedCabang.peran_anggota_list.length > 0 && !members[i].peran) {
         return `Pilih kategori / peran untuk peserta ke-${i + 1}.`;
@@ -592,7 +431,6 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
     try {
       const fd = new FormData();
-      fd.append("daerah", selectedDaerah);
       fd.append("cabang_id", String(selectedCabang.id));
       if (selectedKategoriPilihan) {
         fd.append("kategori_pilihan", selectedKategoriPilihan);
@@ -601,24 +439,10 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         fd.append("nama_tim", namaTim.trim());
       }
 
-      const anggotaPayload = members.map((m) => ({
-        nama: m.nama.trim(),
-        asrama: m.asrama.trim(),
-        nis: m.nis.trim(),
-        peran: m.peran.trim(),
-        kts_verified: Boolean(m.ktsVerified),
-      }));
-      fd.append("anggota", JSON.stringify(anggotaPayload));
-
-      members.forEach((m, i) => {
-        if (m.ktsFile) {
-          fd.append(`kts_${i}`, m.ktsFile);
-        }
-      });
-
-      if (selectedCabang.wajib_kk === 1 && kkFile) {
-        fd.append("kk", kkFile);
-      }
+      fd.append(
+        "anggota",
+        JSON.stringify(members.map((m) => ({ nis: m.santri?.nis, peran: m.peran })))
+      );
       if (selectedCabang.wajib_naskah === 1 && naskahFile) {
         fd.append("naskah", naskahFile);
       }
@@ -632,7 +456,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         cabang_nama: selectedCabang.nama,
         kategori_pilihan: selectedKategoriPilihan,
         nama_tim: submittedNamaTim,
-        peserta_utama: members[0]?.nama.trim() || "-",
+        peserta_utama: members[0]?.santri?.nama ?? "-",
         jumlah_peserta: members.length,
       };
 
@@ -781,14 +605,14 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                       setSubmitError("");
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     } else {
-                      handleResetDaerah();
+                      backToNis();
                     }
                   }}
                   disabled={submitting}
                   className="inline-flex min-h-[40px] items-center gap-0.5 justify-self-start rounded-lg px-2 text-[16px] font-medium text-[#15803D] transition-transform duration-150 ease-out active:scale-[0.97] active:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D] disabled:opacity-50 dark:text-[#4ADE80]"
                 >
                   <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{isReviewing ? "Form" : "Daerah"}</span>
+                  <span>{isReviewing ? "Form" : "Ganti NIS"}</span>
                 </button>
 
                 <span
@@ -946,9 +770,9 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                       </li>
                       <li>
                         <div className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3">
-                          <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Status Berkas</span>
+                          <span className={`shrink-0 text-[15px] ${PUBLIC_MUTED_TEXT}`}>Status</span>
                           <span className="text-right text-[15px] font-semibold text-[#15803D] dark:text-[#4ADE80]">
-                            Tersimpan
+                            Terdaftar
                           </span>
                         </div>
                       </li>
@@ -973,14 +797,18 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                   )}
                   <RippleButton
                     variant="ghost"
-                    onClick={() => {
-                      resetFormFields();
-                      setSuccessData(null);
-                      window.scrollTo({ top: 0, behavior: "auto" });
-                    }}
+                    onClick={startAnotherRegistration}
                     className="h-12 min-h-[48px] w-full rounded-[12px] text-[16px] font-semibold text-[#166534] hover:bg-[#E3F1E8]/70 dark:text-[#86EFAC] dark:hover:bg-[#122D1E]"
                   >
-                    Daftarkan Lomba Lain
+                    Daftar Lomba Lain
+                    <RippleButtonRipples />
+                  </RippleButton>
+                  <RippleButton
+                    variant="ghost"
+                    onClick={backToNis}
+                    className="h-12 min-h-[48px] w-full rounded-[12px] text-[16px] font-semibold text-[#166534] hover:bg-[#E3F1E8]/70 dark:text-[#86EFAC] dark:hover:bg-[#122D1E]"
+                  >
+                    Daftarkan Santri Lain
                     <RippleButtonRipples />
                   </RippleButton>
                 </motion.div>
@@ -1015,10 +843,10 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                   </div>
 
                   <h1 className="text-[30px] font-bold leading-[36px] tracking-[-0.35px] text-black sm:text-[32px] dark:text-[#F5F5F5]">
-                    Pilih Daerah
+                    Daftar Lomba
                   </h1>
                   <p className={`text-[13px] leading-[18px] ${PUBLIC_MUTED_TEXT}`}>
-                    Tentukan asrama Anda untuk melanjutkan.
+                    Masukkan NIS. Nama dan daerah akan terisi otomatis.
                   </p>
                 </div>
 
@@ -1033,131 +861,15 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                   target={config.settings.widget_countdown_target || ""}
                 />
 
-                <nav aria-label="Daftar Asrama" className="space-y-6">
-                  <div className={PUBLIC_GROUP_CARD}>
-                    <ul>
-                      {(config.settings.daerah_list && config.settings.daerah_list.length > 0
-                        ? config.settings.daerah_list
-                        : DAERAH_LIST
-                      ).map((daerah, idx, arr) => (
-                        <motion.li
-                          key={daerah}
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{
-                            duration: 0.22,
-                            delay: Math.min(idx * 0.025, 0.16),
-                            ease: EASE_OUT,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleSelectDaerah(daerah)}
-                            className="flex min-h-[56px] w-full items-center justify-between px-4 py-3 text-left text-[17px] text-black transition-[background-color,transform] duration-150 ease-out hover:bg-[#F9F9FB] active:scale-[0.985] active:bg-[#E3F1E8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#15803D] dark:text-[#F5F5F5] dark:hover:bg-[#1F1F1F] dark:active:bg-[#262626]"
-                          >
-                            <span>Asrama {daerah}</span>
-                            <ChevronRight
-                              aria-hidden="true"
-                              className="h-4 w-4 shrink-0 text-[#6B6B70] dark:text-[#A1A1AA]"
-                            />
-                          </button>
-                          {idx < arr.length - 1 && (
-                            <div className={PUBLIC_DIVIDER} aria-hidden="true" />
-                          )}
-                        </motion.li>
-                      ))}
-                    </ul>
-                  </div>
-                </nav>
-
-                {/* Opsi Cepat: Scan QR KTS atau Input NIS (Opsional) */}
-                {config.settings.kts_lookup_aktif && (
-                <section aria-label="Isi Otomatis dengan KTS" className="space-y-3 pt-1">
-                  <div className="flex items-center gap-3 px-1">
-                    <div className="h-[0.5px] flex-1 bg-[#C6C6C8]/80 dark:bg-[#262626]" />
-                    <span className={`shrink-0 text-[12px] font-medium ${PUBLIC_MUTED_TEXT}`}>
-                      Atau isi otomatis dengan KTS (opsional)
-                    </span>
-                    <div className="h-[0.5px] flex-1 bg-[#C6C6C8]/80 dark:bg-[#262626]" />
-                  </div>
-
-                  <div className={`${PUBLIC_GROUP_CARD} space-y-3 p-4`}>
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <label htmlFor="lookup_nis" className="sr-only">
-                          Cari berdasarkan NIS
-                        </label>
-                        <Input
-                          id="lookup_nis"
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={25}
-                          autoComplete="off"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          value={lookupNis}
-                          disabled={lookupLoading}
-                          onChange={(e) => {
-                            setLookupNis(e.target.value.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 25));
-                            if (lookupError) setLookupError("");
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              void handleLookupNis(lookupNis);
-                            }
-                          }}
-                          placeholder="Masukkan NIS sesuai KTS"
-                          className="font-mono-code h-11 min-h-[44px] rounded-[10px] border-0 bg-[#F2F2F7] px-3.5 text-[15px] text-black placeholder:text-[#8E8E93] tabular-nums focus-visible:ring-2 focus-visible:ring-[#15803D] dark:bg-[#1F1F1F] dark:text-[#F5F5F5] dark:placeholder:text-[#71717A] dark:focus-visible:ring-[#22C55E]"
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        disabled={lookupLoading || !lookupNis.trim()}
-                        onClick={() => void handleLookupNis(lookupNis)}
-                        className="h-11 min-h-[44px] shrink-0 gap-1.5 rounded-[10px] bg-[#15803D] px-4 text-[14px] font-semibold text-white hover:bg-[#166534] dark:bg-[#16A34A] dark:hover:bg-[#15803D]"
-                      >
-                        {lookupLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Search className="h-4 w-4" aria-hidden="true" />
-                        )}
-                        <span>Cari</span>
-                      </Button>
-                    </div>
-
-                    <RippleButton
-                      type="button"
-                      disabled={lookupLoading}
-                      onClick={() => {
-                        setLookupError("");
-                        setScannerOpen(true);
-                      }}
-                      className="h-11 min-h-[44px] w-full rounded-[10px] bg-[#E3F1E8] text-[15px] font-semibold text-[#166534] hover:bg-[#d4eadb] active:scale-[0.99] dark:bg-[#122D1E] dark:text-[#86EFAC] dark:hover:bg-[#193b28]"
-                    >
-                      <QrCode className="h-4 w-4" aria-hidden="true" />
-                      <span>Scan QR KTS</span>
-                      <RippleButtonRipples />
-                    </RippleButton>
-
-                    <AnimatePresence mode="wait" initial={false}>
-                      {lookupError && (
-                        <motion.p
-                          key="lookup-error"
-                          role="alert"
-                          initial={{ opacity: 0, y: -3 }}
-                          animate={{ opacity: 1, y: 0, transition: ITEM_TRANSITION }}
-                          exit={{ opacity: 0, y: -2, transition: VIEW_EXIT }}
-                          className="flex items-start gap-1.5 px-0.5 text-[12px] font-medium text-[#FF3B30] dark:text-red-400"
-                        >
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>{lookupError}</span>
-                        </motion.p>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                </section>
+                {config.settings.pendaftaran_dibuka ? (
+                  <SantriLookup id="lookup_nis" onConfirm={startWithSantri} />
+                ) : (
+                  <p
+                    role="status"
+                    className={`${PUBLIC_GROUP_CARD} p-4 text-[15px] leading-relaxed`}
+                  >
+                    Pendaftaran lomba sedang ditutup oleh panitia.
+                  </p>
                 )}
               </motion.div>
             ) : !config.settings.pendaftaran_dibuka ? (
@@ -1194,10 +906,10 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                 </p>
                 <RippleButton
                   type="button"
-                  onClick={handleResetDaerah}
+                  onClick={backToNis}
                   className="mt-4 h-12 min-h-[48px] w-full rounded-[12px] bg-[#E3F1E8] text-[16px] font-semibold text-[#166534] hover:bg-[#d4eadb] dark:bg-[#122D1E] dark:text-[#86EFAC]"
                 >
-                  Pilih Daerah Lain
+                  Daftarkan Santri Lain
                   <RippleButtonRipples />
                 </RippleButton>
               </motion.div>
@@ -1287,36 +999,24 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                   <div className={PUBLIC_GROUP_CARD}>
                     <ul>
                       {members.map((m, idx) => (
-                        <li key={`review-member-${idx}`}>
+                        <li key={m.key}>
                           <div className="space-y-1.5 px-4 py-3.5">
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <p className="text-[15px] font-semibold text-black dark:text-[#F5F5F5]">
                                   {members.length > 1 ? `${idx + 1}. ` : ""}
-                                  {m.nama.trim()}
+                                  {m.santri?.nama}
                                 </p>
                                 <p className={`mt-0.5 text-[13px] ${PUBLIC_MUTED_TEXT}`}>
-                                  {m.asrama.trim()}
-                                  {m.nis.trim() ? ` · NIS ${m.nis.trim()}` : ""}
+                                  {m.santri?.asrama} · NIS {m.santri?.nis}
                                 </p>
                               </div>
-                              {m.peran.trim() && (
+                              {m.peran && (
                                 <span className="shrink-0 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
-                                  {m.peran.trim()}
+                                  {m.peran}
                                 </span>
                               )}
                             </div>
-                            {m.ktsFile ? (
-                              <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
-                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                Foto KTS terlampir ({formatFileSize(m.ktsFile.size)})
-                              </p>
-                            ) : m.ktsVerified ? (
-                              <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
-                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                Terverifikasi via data KTS
-                              </p>
-                            ) : null}
                           </div>
                           {idx < members.length - 1 && (
                             <div className={PUBLIC_DIVIDER} aria-hidden="true" />
@@ -1328,39 +1028,13 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                 </section>
 
                 {/* Berkas */}
-                {((selectedCabang.wajib_kk === 1 && kkFile) ||
-                  (selectedCabang.wajib_naskah === 1 && naskahFile)) && (
+                {selectedCabang.wajib_naskah === 1 && naskahFile && (
                   <section aria-label="Berkas Terlampir" className="space-y-2">
                     <h2 className={`px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}>
                       Berkas yang Akan Diunggah
                     </h2>
                     <div className={PUBLIC_GROUP_CARD}>
                       <ul>
-                        {selectedCabang.wajib_kk === 1 && kkFile && (
-                          <li>
-                            <div className="flex items-center gap-3 px-4 py-3">
-                              {kkPreview && (
-                                <img
-                                  src={kkPreview}
-                                  alt="Preview KK"
-                                  className="h-12 w-14 shrink-0 rounded-[8px] border border-[#C6C6C8]/60 object-cover dark:border-[#262626]"
-                                />
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="text-[14px] font-medium text-black dark:text-[#F5F5F5]">
-                                  Foto KK
-                                </p>
-                                <p className={`truncate text-[12px] ${PUBLIC_MUTED_TEXT}`}>
-                                  {kkFile.name} · {formatFileSize(kkFile.size)}
-                                </p>
-                              </div>
-                            </div>
-                            {selectedCabang.wajib_naskah === 1 && naskahFile && (
-                              <div className={PUBLIC_DIVIDER} aria-hidden="true" />
-                            )}
-                          </li>
-                        )}
-                        {selectedCabang.wajib_naskah === 1 && naskahFile && (
                           <li>
                             <div className="flex items-center gap-3 px-4 py-3">
                               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#E3F1E8] text-[#15803D] dark:bg-[#122D1E] dark:text-[#4ADE80]">
@@ -1376,7 +1050,6 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                               </div>
                             </div>
                           </li>
-                        )}
                       </ul>
                     </div>
                   </section>
@@ -1568,268 +1241,78 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                 <section aria-label="Data Peserta" className="space-y-3">
                   <div className="space-y-4">
                     <AnimatePresence initial={false}>
-                      {members.map((member, idx) => {
-                        const asramaInvalid =
-                          Boolean(member.asrama.trim()) &&
-                          !isValidAsramaForDaerah(member.asrama, selectedDaerah);
-
-                        return (
-                          <motion.fieldset
-                            key={idx}
-                            initial={{ opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0, transition: VIEW_TRANSITION }}
-                            exit={{ opacity: 0, y: -6, transition: VIEW_EXIT }}
-                            className="space-y-3"
-                          >
-                            {selectedCabang?.kategori === "tim" && (
-                              <div className="flex items-center justify-between gap-2 px-1">
-                                <legend className="text-[14px] font-semibold text-black dark:text-[#F5F5F5]">
-                                  {`Peserta ${idx + 1}`}
-                                </legend>
-                                {members.length > 1 && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => removeMember(idx)}
-                                    className="h-9 min-h-[36px] rounded-full px-3 text-[13px] font-semibold text-[#FF3B30] hover:bg-red-500/10 hover:text-red-600"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Hapus
-                                  </Button>
-                                )}
-                              </div>
-                            )}
-                            {selectedCabang?.kategori !== "tim" && (
-                              <legend className="sr-only">Identitas Santri</legend>
-                            )}
-
-                            <div className="space-y-3">
-                              <div>
-                                <label
-                                  htmlFor={`nama_${idx}`}
-                                  className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
+                      {members.map((member, idx) => (
+                        <motion.fieldset
+                          key={member.key}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0, transition: VIEW_TRANSITION }}
+                          exit={{ opacity: 0, y: -6, transition: VIEW_EXIT }}
+                          className="space-y-3"
+                        >
+                          {selectedCabang?.kategori === "tim" ? (
+                            <div className="flex min-h-[44px] items-center justify-between gap-2 px-1">
+                              <legend className="text-[14px] font-semibold text-black dark:text-[#F5F5F5]">
+                                {`Peserta ${idx + 1}`}
+                              </legend>
+                              {members.length > 1 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => removeMember(member.key)}
+                                  aria-label={`Hapus peserta ${idx + 1}`}
+                                  className="h-11 min-h-[44px] rounded-full px-3 text-[13px] font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-400"
                                 >
-                                  Nama Lengkap <span className="text-[#FF3B30]">*</span>
-                                </label>
-                                <Input
-                                  id={`nama_${idx}`}
-                                  type="text"
-                                  required
-                                  minLength={2}
-                                  maxLength={80}
-                                  autoComplete={idx === 0 ? "name" : "off"}
-                                  value={member.nama}
-                                  onChange={(e) => updateMemberField(idx, "nama", e.target.value)}
-                                  placeholder="Masukkan nama lengkap sesuai KTS"
-                                  className={PUBLIC_INPUT_CLASS}
-                                />
-                              </div>
-
-                              <div>
-                                <label
-                                  htmlFor={`asrama_${idx}`}
-                                  className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
-                                >
-                                  Asrama / Kamar <span className="text-[#FF3B30]">*</span>
-                                </label>
-                                <Input
-                                  id={`asrama_${idx}`}
-                                  type="text"
-                                  required
-                                  minLength={2}
-                                  maxLength={60}
-                                  aria-invalid={asramaInvalid}
-                                  aria-describedby={asramaInvalid ? `asrama_err_${idx}` : undefined}
-                                  value={member.asrama}
-                                  onChange={(e) => updateMemberField(idx, "asrama", e.target.value)}
-                                  placeholder={`Contoh: ${selectedDaerah}-12`}
-                                  className={`${PUBLIC_INPUT_CLASS} ${
-                                    asramaInvalid
-                                      ? "ring-2 ring-[#FF3B30] focus-visible:ring-[#FF3B30]"
-                                      : ""
-                                  }`}
-                                />
-                                <AnimatePresence mode="wait" initial={false}>
-                                  {asramaInvalid ? (
-                                    <motion.p
-                                      key="asrama-err"
-                                      id={`asrama_err_${idx}`}
-                                      role="alert"
-                                      initial={{ opacity: 0, y: -3 }}
-                                      animate={{ opacity: 1, y: 0, transition: ITEM_TRANSITION }}
-                                      exit={{ opacity: 0, y: -2, transition: VIEW_EXIT }}
-                                      className="mt-1.5 flex items-start gap-1.5 px-1 text-[12px] font-medium text-[#FF3B30] dark:text-red-400"
-                                    >
-                                      <AlertCircle
-                                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                        aria-hidden="true"
-                                      />
-                                      <span>
-                                        Harus diawali {selectedDaerah} (contoh: {selectedDaerah}-1,{" "}
-                                        {selectedDaerah} 2, {selectedDaerah}01).
-                                      </span>
-                                    </motion.p>
-                                  ) : (
-                                    <motion.p
-                                      key="asrama-hint"
-                                      initial={{ opacity: 0 }}
-                                      animate={{ opacity: 1, transition: ITEM_TRANSITION }}
-                                      exit={{ opacity: 0, transition: VIEW_EXIT }}
-                                      className={`mt-1 px-1 text-[12px] ${PUBLIC_MUTED_TEXT}`}
-                                    >
-                                      Harus diawali Asrama {selectedDaerah}, contoh: {selectedDaerah}-12
-                                    </motion.p>
-                                  )}
-                                </AnimatePresence>
-                              </div>
-
-                              <div>
-                                <label
-                                  htmlFor={`nis_${idx}`}
-                                  className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
-                                >
-                                  NIS (sesuai KTS) <span className="text-[#FF3B30]">*</span>
-                                </label>
-                                <Input
-                                  id={`nis_${idx}`}
-                                  type="text"
-                                  inputMode="numeric"
-                                  required
-                                  minLength={4}
-                                  maxLength={25}
-                                  pattern="[0-9]{4,25}"
-                                  autoComplete="off"
-                                  autoCorrect="off"
-                                  autoCapitalize="none"
-                                  spellCheck={false}
-                                  value={member.nis}
-                                  onChange={(e) =>
-                                    updateMemberField(
-                                      idx,
-                                      "nis",
-                                      e.target.value.replace(/\D/g, "").slice(0, 25)
-                                    )
-                                  }
-                                  placeholder="Masukkan nomor induk santri"
-                                  className={`font-mono-code tabular-nums ${PUBLIC_INPUT_CLASS}`}
-                                />
-                              </div>
-
-                              <AnimatePresence initial={false}>
-                                {selectedCabang && selectedCabang.peran_anggota_list.length > 0 && (
-                                  <motion.div
-                                    key={`peran-field-${idx}`}
-                                    initial={{ opacity: 0, y: 6 }}
-                                    animate={{ opacity: 1, y: 0, transition: ITEM_TRANSITION }}
-                                    exit={{ opacity: 0, y: -4, transition: VIEW_EXIT }}
-                                  >
-                                    <label
-                                      htmlFor={`peran_${idx}`}
-                                      className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
-                                    >
-                                      Kategori / Peran Peserta <span className="text-[#FF3B30]">*</span>
-                                    </label>
-                                    <AnimateSelect
-                                      id={`peran_${idx}`}
-                                      ariaLabel={`Kategori atau peran peserta ${idx + 1}`}
-                                      value={member.peran}
-                                      onValueChange={(val) => updateMemberField(idx, "peran", val)}
-                                      placeholder="Pilih kategori / peran..."
-                                      className={PUBLIC_SELECT_CLASS}
-                                      options={selectedCabang.peran_anggota_list.map((p) => ({
-                                        value: p,
-                                        label: p,
-                                      }))}
-                                    />
-                                  </motion.div>
-                                )}
-                              </AnimatePresence>
-
-                              <div>
-                                <label
-                                  htmlFor={`kts_${idx}`}
-                                  className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
-                                >
-                                  Foto Kartu Tanda Santri (KTS){" "}
-                                  {member.ktsVerified ? (
-                                    <span className="font-normal text-[#15803D] dark:text-[#4ADE80]">
-                                      (opsional · terverifikasi KTS)
-                                    </span>
-                                  ) : (
-                                    <span className="text-[#FF3B30]">*</span>
-                                  )}
-                                </label>
-
-                                <label
-                                  htmlFor={`kts_${idx}`}
-                                  className="mt-1.5 flex min-h-[88px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#C6C6C8] bg-white px-4 py-4 text-center transition-[background-color,transform] duration-150 ease-out hover:bg-[#F9F9FB] active:scale-[0.99] focus-within:ring-2 focus-within:ring-[#15803D] dark:border-[#3A3A3A] dark:bg-[#141414] dark:hover:bg-[#1F1F1F]"
-                                >
-                                  <AnimatePresence mode="wait" initial={false}>
-                                    {member.ktsPreview ? (
-                                      <motion.div
-                                        key="kts-filled"
-                                        initial={{ opacity: 0, scale: 0.97 }}
-                                        animate={{ opacity: 1, scale: 1, transition: ITEM_TRANSITION }}
-                                        exit={{ opacity: 0, scale: 0.97, transition: VIEW_EXIT }}
-                                        className="flex w-full items-center gap-3 text-left"
-                                      >
-                                        <img
-                                          src={member.ktsPreview}
-                                          alt={`Preview KTS ${idx + 1}`}
-                                          className="h-14 w-16 shrink-0 rounded-[8px] border border-[#C6C6C8]/60 object-cover dark:border-[#262626]"
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                          <span className="inline-flex max-w-full items-center rounded-full bg-[#E3F1E8] px-3 py-1 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
-                                            <span className="truncate">{member.ktsFile?.name}</span>
-                                          </span>
-                                          <p className={`mt-1 text-[12px] ${PUBLIC_MUTED_TEXT}`}>
-                                            {member.ktsFile ? formatFileSize(member.ktsFile.size) : ""}{" "}
-                                            · Ketuk untuk ganti
-                                          </p>
-                                        </div>
-                                      </motion.div>
-                                    ) : (
-                                      <motion.div
-                                        key="kts-empty"
-                                        initial={{ opacity: 0, scale: 0.97 }}
-                                        animate={{ opacity: 1, scale: 1, transition: ITEM_TRANSITION }}
-                                        exit={{ opacity: 0, scale: 0.97, transition: VIEW_EXIT }}
-                                        className="flex flex-col items-center gap-1"
-                                      >
-                                        <div className="flex items-center gap-2 text-[#15803D] dark:text-[#4ADE80]">
-                                          {member.ktsVerified ? (
-                                            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                                          ) : (
-                                            <ImagePlus className="h-5 w-5" aria-hidden="true" />
-                                          )}
-                                          <span className="text-[16px] font-semibold">
-                                            {member.ktsVerified
-                                              ? "Terverifikasi via KTS"
-                                              : "Pilih foto KTS"}
-                                          </span>
-                                        </div>
-                                        <span className={`text-[12px] ${PUBLIC_MUTED_TEXT}`}>
-                                          {member.ktsVerified
-                                            ? "Foto KTS bersifat opsional · Ketuk jika ingin unggah"
-                                            : "JPG, PNG, atau WebP"}
-                                        </span>
-                                      </motion.div>
-                                    )}
-                                  </AnimatePresence>
-                                  <input
-                                    id={`kts_${idx}`}
-                                    type="file"
-                                    required={!member.ktsFile && !member.ktsVerified}
-                                    accept="image/jpeg,image/png,image/webp"
-                                    onChange={(e) => handleKtsChange(idx, e.target.files?.[0] ?? null)}
-                                    className="sr-only"
-                                  />
-                                </label>
-                              </div>
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Hapus
+                                </Button>
+                              )}
                             </div>
-                          </motion.fieldset>
-                        );
-                      })}
+                          ) : (
+                            <legend className={`px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}>
+                              Data Santri
+                            </legend>
+                          )}
+
+                          {member.santri ? (
+                            <div className={`${PUBLIC_GROUP_CARD} p-4`}>
+                              <SantriIdentity santri={member.santri} />
+                            </div>
+                          ) : (
+                            <SantriLookup
+                              id={`nis_${member.key}`}
+                              requiredDaerah={selectedDaerah}
+                              takenNis={members.flatMap((m) => (m.santri ? [m.santri.nis] : []))}
+                              onConfirm={(santri) => {
+                                updateMember(member.key, { santri });
+                                setSubmitError("");
+                              }}
+                            />
+                          )}
+
+                          {selectedCabang && selectedCabang.peran_anggota_list.length > 0 && (
+                            <div>
+                              <label
+                                htmlFor={`peran_${member.key}`}
+                                className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
+                              >
+                                Kategori / Peran Peserta <span className="text-[#FF3B30]">*</span>
+                              </label>
+                              <AnimateSelect
+                                id={`peran_${member.key}`}
+                                ariaLabel={`Kategori atau peran peserta ${idx + 1}`}
+                                value={member.peran}
+                                onValueChange={(val) => updateMember(member.key, { peran: val })}
+                                placeholder="Pilih kategori / peran..."
+                                className={PUBLIC_SELECT_CLASS}
+                                options={selectedCabang.peran_anggota_list.map((p) => ({
+                                  value: p,
+                                  label: p,
+                                }))}
+                              />
+                            </div>
+                          )}
+                        </motion.fieldset>
+                      ))}
                     </AnimatePresence>
 
                     {selectedCabang &&
@@ -1850,7 +1333,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
                 {/* Bagian 3: Berkas Tambahan */}
                 <AnimatePresence initial={false}>
-                  {(selectedCabang?.wajib_kk === 1 || selectedCabang?.wajib_naskah === 1) && (
+                  {selectedCabang?.wajib_naskah === 1 && (
                     <motion.section
                       key="section-berkas-wrapper"
                       aria-labelledby="section-berkas"
@@ -1868,72 +1351,6 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                         </h2>
                       </div>
 
-                      {selectedCabang.wajib_kk === 1 && (
-                        <div>
-                          <label
-                            htmlFor="kk_file"
-                            className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
-                          >
-                            Foto Kartu Keluarga (KK) <span className="text-[#FF3B30]">*</span>
-                          </label>
-                          <label
-                            htmlFor="kk_file"
-                            className="mt-1.5 flex min-h-[88px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#C6C6C8] bg-white px-4 py-4 text-center transition-[background-color,transform] duration-150 ease-out hover:bg-[#F9F9FB] active:scale-[0.99] focus-within:ring-2 focus-within:ring-[#15803D] dark:border-[#3A3A3A] dark:bg-[#141414] dark:hover:bg-[#1F1F1F]"
-                          >
-                            <AnimatePresence mode="wait" initial={false}>
-                              {kkPreview ? (
-                                <motion.div
-                                  key="kk-filled"
-                                  initial={{ opacity: 0, scale: 0.97 }}
-                                  animate={{ opacity: 1, scale: 1, transition: ITEM_TRANSITION }}
-                                  exit={{ opacity: 0, scale: 0.97, transition: VIEW_EXIT }}
-                                  className="flex w-full items-center gap-3 text-left"
-                                >
-                                  <img
-                                    src={kkPreview}
-                                    alt="Preview KK"
-                                    className="h-14 w-16 shrink-0 rounded-[8px] border border-[#C6C6C8]/60 object-cover dark:border-[#262626]"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <span className="inline-flex max-w-full items-center rounded-full bg-[#E3F1E8] px-3 py-1 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
-                                      <span className="truncate">{kkFile?.name}</span>
-                                    </span>
-                                    <p className={`mt-1 text-[12px] ${PUBLIC_MUTED_TEXT}`}>
-                                      {kkFile ? formatFileSize(kkFile.size) : ""} · Ketuk untuk ganti
-                                    </p>
-                                  </div>
-                                </motion.div>
-                              ) : (
-                                <motion.div
-                                  key="kk-empty"
-                                  initial={{ opacity: 0, scale: 0.97 }}
-                                  animate={{ opacity: 1, scale: 1, transition: ITEM_TRANSITION }}
-                                  exit={{ opacity: 0, scale: 0.97, transition: VIEW_EXIT }}
-                                  className="flex flex-col items-center gap-1"
-                                >
-                                  <div className="flex items-center gap-2 text-[#15803D] dark:text-[#4ADE80]">
-                                    <ImagePlus className="h-5 w-5" aria-hidden="true" />
-                                    <span className="text-[16px] font-semibold">Pilih foto KK</span>
-                                  </div>
-                                  <span className={`text-[12px] ${PUBLIC_MUTED_TEXT}`}>
-                                    JPG, PNG, atau WebP (maks. 3 MB)
-                                  </span>
-                                </motion.div>
-                              )}
-                            </AnimatePresence>
-                            <input
-                              id="kk_file"
-                              type="file"
-                              required={!kkFile}
-                              accept="image/jpeg,image/png,image/webp"
-                              onChange={(e) => handleKkChange(e.target.files?.[0] ?? null)}
-                              className="sr-only"
-                            />
-                          </label>
-                        </div>
-                      )}
-
-                      {selectedCabang.wajib_naskah === 1 && (
                         <div>
                           <label
                             htmlFor="naskah_file"
@@ -1997,7 +1414,6 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                             />
                           </label>
                         </div>
-                      )}
                     </motion.section>
                   )}
                 </AnimatePresence>
@@ -2064,17 +1480,6 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
           aboveStickyBar={Boolean(selectedDaerah) && !successData}
         />
 
-        {config.settings.kts_lookup_aktif && (
-          <QrScannerModal
-            open={scannerOpen}
-            onClose={() => setScannerOpen(false)}
-            onDetected={(nis) => {
-              setScannerOpen(false);
-              setLookupNis(nis);
-              void handleLookupNis(nis);
-            }}
-          />
-        )}
       </div>
     </MotionConfig>
   );

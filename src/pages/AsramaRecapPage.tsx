@@ -46,7 +46,6 @@ interface AsramaPeserta {
   berkas: {
     kts: boolean;
     kk: boolean;
-    wajib_kk: boolean;
     naskah: boolean;
     wajib_naskah: boolean;
     naskah_nama_file: string;
@@ -871,17 +870,7 @@ export function AsramaRecapPage({ token }: { token: string }) {
                                           Kelengkapan Berkas
                                         </p>
                                         <div className="mt-1 flex flex-wrap gap-2">
-                                          <span
-                                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                                              item.berkas.kts
-                                                ? "bg-[#E3F1E8] text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]"
-                                                : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                                            }`}
-                                          >
-                                            KTS: {item.berkas.kts ? "✓ Ada" : "✕ Belum"}
-                                          </span>
-                                          {item.berkas.wajib_kk &&
-                                            (item.berkas.kk ? (
+                                          {item.berkas.kk && (
                                               <button
                                                 type="button"
                                                 onClick={() => openMediaPreview(item, "kk")}
@@ -890,11 +879,7 @@ export function AsramaRecapPage({ token }: { token: string }) {
                                                 <Eye className="h-3 w-3" aria-hidden="true" />
                                                 Lihat KK
                                               </button>
-                                            ) : (
-                                              <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                                KK: ✕ Belum
-                                              </span>
-                                            ))}
+)}
                                           {item.berkas.wajib_naskah &&
                                             (item.berkas.naskah ? (
                                               <button
@@ -968,11 +953,7 @@ export function AsramaRecapPage({ token }: { token: string }) {
                                                         <Eye className="h-3 w-3" aria-hidden="true" />
                                                         Lihat KTS
                                                       </button>
-                                                    ) : (
-                                                      <span className="text-amber-700 dark:text-amber-300">
-                                                        KTS ✕
-                                                      </span>
-                                                    )}
+                                                    ) : null}
                                                   </td>
                                                 </tr>
                                               ))}
@@ -1078,17 +1059,7 @@ export function AsramaRecapPage({ token }: { token: string }) {
                         {expanded && (
                           <div className="space-y-2.5 border-t border-[#C6C6C8]/30 bg-[#F2F2F7]/60 px-3.5 py-3 pl-10 text-[12px] dark:border-[#1E3529]/70 dark:bg-[#0B1711]/80">
                             <div className="flex flex-wrap gap-1.5 text-[11px]">
-                              <span
-                                className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${
-                                  item.berkas.kts
-                                    ? "bg-[#E3F1E8] text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]"
-                                    : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                                }`}
-                              >
-                                KTS: {item.berkas.kts ? "✓" : "✕"}
-                              </span>
-                              {item.berkas.wajib_kk &&
-                                (item.berkas.kk ? (
+                              {item.berkas.kk && (
                                   <button
                                     type="button"
                                     onClick={() => openMediaPreview(item, "kk")}
@@ -1097,11 +1068,7 @@ export function AsramaRecapPage({ token }: { token: string }) {
                                     <Eye className="h-3 w-3" aria-hidden="true" />
                                     Lihat KK
                                   </button>
-                                ) : (
-                                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                    KK: ✕
-                                  </span>
-                                ))}
+)}
                               {item.berkas.wajib_naskah &&
                                 (item.berkas.naskah ? (
                                   <button
@@ -1162,11 +1129,7 @@ export function AsramaRecapPage({ token }: { token: string }) {
                                             <Eye className="h-2.5 w-2.5" aria-hidden="true" />
                                             KTS
                                           </button>
-                                        ) : (
-                                          <span className="text-amber-700 dark:text-amber-300">
-                                            KTS ✕
-                                          </span>
-                                        )}
+                                        ) : null}
                                       </span>
                                     </li>
                                   ))}

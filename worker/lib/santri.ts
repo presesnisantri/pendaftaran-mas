@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import { cleanText } from "./security";
+import { cleanText, isValidNis, normalizeDaerah } from "./security";
 
 export interface SantriProfile {
   nis: string;
@@ -9,108 +9,102 @@ export interface SantriProfile {
 }
 
 export type SantriLookupResult =
-  | { status: "found"; santri: SantriProfile }
-  | { status: "not_found" }
-  | { status: "not_configured" }
-  | { status: "error"; message: string };
+  | { ok: true; santri: SantriProfile }
+  | { ok: false; status: 400 | 404 | 422 | 502 | 503; error: string };
 
 const LOOKUP_TIMEOUT_MS = 5000;
 
-function pickString(obj: Record<string, unknown>, keys: string[]): string {
-  for (const key of keys) {
-    const val = obj[key];
-    if (typeof val === "string" && val.trim()) return val.trim();
-    if (typeof val === "number" && Number.isFinite(val)) return String(val);
-  }
-  return "";
-}
-
-function normalizeSantriPayload(raw: unknown, fallbackNis: string): SantriProfile | null {
-  if (!raw || typeof raw !== "object") return null;
-  const root = raw as Record<string, unknown>;
-
-  // Dukung bentuk response { santri: {...} }, { data: {...} }, atau object langsung
-  const candidate =
-    root.santri && typeof root.santri === "object"
-      ? (root.santri as Record<string, unknown>)
-      : root.data && typeof root.data === "object"
-        ? (root.data as Record<string, unknown>)
-        : root;
-
-  const nis = cleanText(pickString(candidate, ["nis", "NIS", "nomor_induk"]) || fallbackNis, 25);
-  const nama = cleanText(pickString(candidate, ["nama", "nama_lengkap", "name"]), 80);
-  const daerah = cleanText(pickString(candidate, ["daerah", "kode_daerah", "region"]), 20);
-  const asrama = cleanText(pickString(candidate, ["asrama", "kamar", "asrama_kamar", "room"]), 60);
-
-  if (!nis || !nama) return null;
-  return { nis, nama, daerah, asrama };
-}
+const UNAVAILABLE: SantriLookupResult = {
+  ok: false,
+  status: 502,
+  error: "Server data santri sedang bermasalah. Coba lagi beberapa saat, atau hubungi panitia.",
+};
 
 /**
- * Mengambil profil santri berdasarkan NIS dari API web pesantren.
- * Developer pesantren cukup mengatur env var `SANTRI_API_URL` (dan opsional `SANTRI_API_KEY`).
+ * Mengambil santri aktif dari sip3 berdasarkan NIS dan memastikan ia boleh mendaftar:
+ * putra, sudah punya kamar, dan daerahnya ada di daftar daerah aktif.
  */
-export async function lookupSantriFromPesantren(
+export async function lookupSantri(
   env: Env,
-  nis: string
+  nis: string,
+  daerahList: readonly string[]
 ): Promise<SantriLookupResult> {
+  if (!isValidNis(nis)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Format NIS tidak valid (4-25 karakter huruf/angka sesuai KTS).",
+    };
+  }
+
   const apiUrl = env.SANTRI_API_URL?.trim();
-  if (!apiUrl) {
-    return { status: "not_configured" };
-  }
-
-  let targetUrl: URL;
-  try {
-    targetUrl = new URL(apiUrl);
-    targetUrl.searchParams.set("nis", nis);
-  } catch {
-    return { status: "error", message: "Konfigurasi SANTRI_API_URL tidak valid." };
-  }
-
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
   const apiKey = env.SANTRI_API_KEY?.trim();
-  if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
+  if (!apiUrl || !apiKey) {
+    console.error("[santri] SANTRI_API_URL / SANTRI_API_KEY belum dikonfigurasi.");
+    return {
+      ok: false,
+      status: 503,
+      error: "Layanan data santri belum terhubung. Hubungi panitia.",
+    };
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
-
+  let data: Record<string, unknown> | undefined;
   try {
-    const res = await fetch(targetUrl.toString(), {
-      method: "GET",
-      headers,
-      signal: controller.signal,
+    const url = new URL(apiUrl);
+    url.searchParams.set("nis", nis);
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     });
+    const body = (await res.json().catch(() => null)) as {
+      success?: boolean;
+      data?: Record<string, unknown>;
+    } | null;
 
-    if (res.status === 404) {
-      return { status: "not_found" };
+    // 404 tanpa body sip3 berarti URL salah, bukan santri yang tidak ada
+    if (res.status === 404 && body?.success === false) {
+      return {
+        ok: false,
+        status: 404,
+        error: "NIS tidak ditemukan di data santri aktif. Periksa kembali NIS, atau hubungi panitia.",
+      };
     }
     if (!res.ok) {
-      return { status: "error", message: "Gagal menghubungi server data santri pesantren." };
+      console.error(`[santri] sip3 membalas HTTP ${res.status}.`);
+      return UNAVAILABLE;
     }
-
-    const payload = await res.json();
-    if (
-      payload &&
-      typeof payload === "object" &&
-      "ok" in payload &&
-      (payload as Record<string, unknown>).ok === false
-    ) {
-      return { status: "not_found" };
-    }
-
-    const santri = normalizeSantriPayload(payload, nis);
-    if (!santri) {
-      return { status: "not_found" };
-    }
-
-    return { status: "found", santri };
-  } catch {
-    return { status: "error", message: "Koneksi ke server data santri pesantren sedang bermasalah." };
-  } finally {
-    clearTimeout(timeoutId);
+    data = body?.data;
+  } catch (err) {
+    console.error("[santri] Gagal menghubungi sip3:", err instanceof Error ? err.message : err);
+    return UNAVAILABLE;
   }
+
+  const nama = cleanText(data?.nama, 80);
+  if (!data || !nama) {
+    console.error("[santri] Format respons sip3 tidak dikenali.");
+    return UNAVAILABLE;
+  }
+  if (data.jenis_kelamin !== "L") {
+    return { ok: false, status: 422, error: "Lomba ini hanya untuk santri putra." };
+  }
+
+  const rawDaerah = cleanText(data.daerah, 20);
+  const asrama = cleanText(data.asrama, 60);
+  if (!rawDaerah || !asrama) {
+    return {
+      ok: false,
+      status: 422,
+      error: `${nama} belum tercatat di daerah/kamar mana pun. Hubungi panitia.`,
+    };
+  }
+  const daerah = normalizeDaerah(rawDaerah, daerahList);
+  if (!daerah) {
+    return {
+      ok: false,
+      status: 422,
+      error: `Daerah ${rawDaerah} tidak termasuk peserta lomba ini. Hubungi panitia.`,
+    };
+  }
+
+  return { ok: true, santri: { nis: cleanText(data.nis, 25) || nis, nama, daerah, asrama } };
 }

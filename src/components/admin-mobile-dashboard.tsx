@@ -109,8 +109,6 @@ export interface AdminMobileDashboardProps {
   setPendaftaranDibuka: (val: boolean) => void;
   cetakKartuAktif: boolean;
   setCetakKartuAktif: (val: boolean) => void;
-  ktsLookupAktif: boolean;
-  setKtsLookupAktif: (val: boolean) => void;
   waAktif: boolean;
   setWaAktif: (val: boolean) => void;
   waContacts: WaContact[];
@@ -203,8 +201,6 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
     setPendaftaranDibuka,
     cetakKartuAktif,
     setCetakKartuAktif,
-    ktsLookupAktif,
-    setKtsLookupAktif,
     waAktif,
     setWaAktif,
     waContacts,
@@ -804,11 +800,6 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                                   ? `Tim (Maks ${c.max_anggota})`
                                   : "Individu"}
                               </span>
-                              {c.wajib_kk === 1 && (
-                                <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                                  Wajib KK
-                                </span>
-                              )}
                               {c.wajib_naskah === 1 && (
                                 <span className="rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-400">
                                   Wajib Naskah
@@ -867,17 +858,6 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                             id="m_sw_cetak"
                             checked={cetakKartuAktif}
                             onCheckedChange={setCetakKartuAktif}
-                          />
-                        </div>
-
-                        <div className="flex min-h-[44px] items-center justify-between gap-4">
-                          <label htmlFor="m_sw_kts_lookup" className="text-sm font-medium">
-                            Isi Otomatis KTS (QR / NIS)
-                          </label>
-                          <Switch
-                            id="m_sw_kts_lookup"
-                            checked={ktsLookupAktif}
-                            onCheckedChange={setKtsLookupAktif}
                           />
                         </div>
 

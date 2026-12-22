@@ -50,7 +50,7 @@ export function QrScannerModal({ open, onClose, onDetected }: QrScannerModalProp
         if (!cancelled) {
           setStatus("error");
           setErrorMessage(
-            "Kamera tidak tersedia di browser ini. Gunakan kolom Input NIS atau pilih daerah secara manual."
+            "Kamera tidak tersedia di browser ini. Gunakan kolom Input NIS."
           );
         }
         return;
@@ -128,7 +128,7 @@ export function QrScannerModal({ open, onClose, onDetected }: QrScannerModalProp
           );
         } else {
           setErrorMessage(
-            "Tidak dapat membuka kamera. Gunakan kolom Input NIS atau pilih daerah secara manual."
+            "Tidak dapat membuka kamera. Gunakan kolom Input NIS."
           );
         }
       }

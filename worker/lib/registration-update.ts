@@ -3,12 +3,14 @@ import {
   cleanText,
   isValidAsramaForDaerah,
   isValidNis,
+  parseDaerahList,
   parseOpsiList,
   validateImageFile,
   validateNaskahFile,
   type ValidatedFile,
 } from "./security";
 import { deleteFromGDrive, uploadToGDrive } from "./gdrive";
+import { lookupSantri } from "./santri";
 
 export class RegistrationUpdateError extends Error {
   status: number;
@@ -238,6 +240,11 @@ export async function applyRegistrationUpdate(
     memberById.set(m.id, m);
   }
 
+  const daerahSetting = await env.DB.prepare(
+    "SELECT value FROM app_settings WHERE key = 'daerah_list'"
+  ).first<{ value: string }>();
+  const daerahList = parseDaerahList(daerahSetting?.value);
+
   const seenIds = new Set<number>();
   const seenNis = new Set<string>();
   const updatedMembers: Array<{
@@ -260,9 +267,9 @@ export async function applyRegistrationUpdate(
     }
     seenIds.add(matchedMember.id);
 
-    const nama = cleanText(item?.nama, 80);
-    const asrama = cleanText(item?.asrama, 60);
-    const nis = cleanText(item?.nis, 25);
+    let nama = cleanText(item?.nama, 80);
+    let asrama = cleanText(item?.asrama, 60);
+    let nis = cleanText(item?.nis, 25);
     const rawPeran = cleanText(item?.peran, 40);
     let peran = matchedMember.peran || "";
 
@@ -280,13 +287,33 @@ export async function applyRegistrationUpdate(
       peran = "";
     }
 
+    // Lewat link revisi, identitas hanya boleh berubah dengan mengambil ulang data sip3
+    if (mode === "revisi") {
+      if (nis === matchedMember.nis && item?.perbarui !== true) {
+        nama = matchedMember.nama;
+        asrama = matchedMember.asrama;
+      } else {
+        const result = await lookupSantri(env, nis, daerahList);
+        if (!result.ok) {
+          throw new RegistrationUpdateError(result.status, `Peserta ke-${i + 1}: ${result.error}`);
+        }
+        if (result.santri.daerah !== existing.daerah) {
+          throw new RegistrationUpdateError(
+            400,
+            `${result.santri.nama} berasal dari Daerah ${result.santri.daerah}, bukan Daerah ${existing.daerah}.`
+          );
+        }
+        ({ nama, asrama, nis } = result.santri);
+      }
+    }
+
     if (nama.length < 2) {
       throw new RegistrationUpdateError(400, `Nama peserta ke-${i + 1} minimal 2 karakter.`);
     }
     if (asrama.length < 2) {
       throw new RegistrationUpdateError(400, `Asrama peserta ke-${i + 1} wajib diisi.`);
     }
-    if (!isValidAsramaForDaerah(asrama, existing.daerah)) {
+    if (mode === "admin" && !isValidAsramaForDaerah(asrama, existing.daerah)) {
       throw new RegistrationUpdateError(
         400,
         `Asrama / Kamar peserta ke-${i + 1} harus diawali kode Daerah ${existing.daerah} (contoh: ${existing.daerah}-1, ${existing.daerah} 2, ${existing.daerah}01).`
@@ -325,7 +352,7 @@ export async function applyRegistrationUpdate(
       const m = updatedMembers[i];
       const byIndex = getOptionalFile(formData, `kts_${i}`);
       const byId = getOptionalFile(formData, `kts_id_${m.existing.id}`);
-      const file = byId || byIndex;
+      const file = mode === "admin" ? byId || byIndex : null;
       if (file) {
         newKtsFiles.push(await validateImageFile(file, `Foto KTS peserta ke-${i + 1}`));
       } else {
@@ -333,7 +360,7 @@ export async function applyRegistrationUpdate(
       }
     }
 
-    const kkEntry = getOptionalFile(formData, "kk");
+    const kkEntry = mode === "admin" ? getOptionalFile(formData, "kk") : null;
     if (kkEntry) {
       newKkFile = await validateImageFile(kkEntry, "Foto Kartu Keluarga (KK)");
     }

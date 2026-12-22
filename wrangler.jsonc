@@ -7,6 +7,10 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Pencarian NIS & pendaftaran per IP. Longgar karena satu WiFi pondok memakai IP yang sama.
+  "ratelimits": [
+    { "name": "LOOKUP_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

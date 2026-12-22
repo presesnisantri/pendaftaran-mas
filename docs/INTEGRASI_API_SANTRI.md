@@ -1,69 +1,58 @@
-# Integrasi API Data Santri (Web Pesantren)
+# Integrasi Data Santri (sip3)
 
-Dokumen ini ditujukan bagi developer web pesantren untuk menghubungkan fitur opsional **Scan QR KTS** dan **Input NIS** pada aplikasi pendaftaran MAS Ke XIII.
+Identitas peserta (nama, daerah, kamar) selalu diambil dari sip3 berdasarkan NIS. Foto KTS dan KK tidak lagi diminta. Naskah tetap diunggah untuk cabang yang mewajibkannya.
 
-## 1. Alur Kerja
+## Alur
 
-1. Peserta memindai QR Code pada KTS (berisi **NIS saja**) atau mengetik **NIS** secara manual.
-2. Frontend memanggil backend pendaftaran: `GET /api/public/santri/lookup?nis=<NIS>`.
-3. Backend pendaftaran mem-proxy permintaan tersebut ke endpoint API web pesantren yang dikonfigurasi melalui `SANTRI_API_URL` (beserta header opsional `Authorization: Bearer <SANTRI_API_KEY>`).
-4. Jika ditemukan, form pendaftaran otomatis mengisi **Daerah**, **Nama Lengkap**, **Asrama / Kamar**, dan **NIS**, lalu langsung membuka pilihan **Cabang Lomba** dan **Kategori Lomba**.
-5. Untuk peserta yang berhasil terverifikasi lewat lookup ini, upload **Foto KTS** bersifat **opsional**.
+1. Pendaftar mengetik NIS atau memindai QR di KTS, lalu mengonfirmasi nama dan daerahnya.
+2. Browser memanggil `GET /api/public/santri/lookup?nis=...`. API key hanya ada di Worker, tidak pernah sampai ke browser.
+3. Saat submit, browser hanya mengirim NIS dan peran. Worker mengambil ulang data dari sip3, jadi nama atau daerah tidak bisa dipalsukan.
 
-## 2. Konfigurasi di Cloudflare Workers
+Pendaftaran ditolak bila NIS tidak ditemukan, santri sudah keluar, santri putri, belum punya kamar, daerahnya tidak ada di daftar daerah aktif, atau sip3 tidak bisa dihubungi. Admin tetap bisa mengoreksi data secara manual dari dashboard.
 
-Set variabel berikut (lokal di `.dev.vars`, produksi via Wrangler secrets/vars):
+Pencarian dan pendaftaran masing-masing dibatasi 60 kali per menit per IP (`LOOKUP_LIMITER` di `wrangler.jsonc`).
 
-```bash
-# URL endpoint pencarian santri (wajib untuk mengaktifkan fitur)
-npx wrangler secret put SANTRI_API_URL
+## Memasang
 
-# Token autentikasi Bearer (opsional, jika endpoint pesantren membutuhkannya)
-npx wrangler secret put SANTRI_API_KEY
-```
+Kerjakan berurutan:
 
-Selama `SANTRI_API_URL` belum diisi, tombol **Scan QR** dan **Input NIS** akan tetap aman dan hanya menampilkan pesan:
-*"Layanan verifikasi KTS belum terhubung. Silakan pilih daerah secara manual."*
+1. Deploy sip3 yang sudah memiliki `GET /api/v1/integration/santri`.
+2. Di server sip3, buat API key (hanya ditampilkan sekali):
 
-## 3. Spesifikasi Endpoint Web Pesantren
+   ```bash
+   php artisan integration:issue-token --institution=mas --lookup
+   ```
 
-- **Method:** `GET`
-- **Query parameter:** `nis` (string, contoh: `?nis=202401045`)
-- **Header:**
-  - `Accept: application/json`
-  - `Authorization: Bearer <SANTRI_API_KEY>` *(dikirim jika `SANTRI_API_KEY` dikonfigurasi)*
-- **Timeout:** `5 detik`
+3. Di proyek ini:
 
-### Response Sukses (`200 OK`)
+   ```bash
+   npx wrangler secret put SANTRI_API_URL   # https://<domain-sip3>/api/v1/integration/santri
+   npx wrangler secret put SANTRI_API_KEY   # token dari langkah 2
+   npm run db:migrate:remote
+   npm run deploy
+   ```
+
+Menjalankan ulang perintah di langkah 2 membuat key baru dan langsung mematikan key lama.
+
+## Endpoint sip3
+
+`GET /api/v1/integration/santri?nis=202401045` dengan header `Authorization: Bearer <API key>`
 
 ```json
 {
-  "ok": true,
-  "santri": {
+  "code": 200,
+  "success": true,
+  "message": "Berhasil",
+  "data": {
     "nis": "202401045",
     "nama": "Ahmad Fauzan",
+    "jenis_kelamin": "L",
     "daerah": "A",
     "asrama": "A-12"
   }
 }
 ```
 
-> Adapter di `worker/lib/santri.ts` juga fleksibel menerima payload `{ "data": { ... } }` atau object langsung `{ "nis": "...", "nama": "...", "daerah": "...", "asrama": "..." }`.
+`daerah` dan `asrama` bernilai `null` bila santri belum punya kamar. Kode lain: `401` key salah, `403` key tanpa izin `santri:lookup`, `404` santri aktif tidak ditemukan, `422` NIS kosong, `429` lebih dari 300 permintaan per menit.
 
-### Keterangan Field
-
-| Field | Wajib | Keterangan |
-| :--- | :--- | :--- |
-| `nis` | Ya | Nomor Induk Santri sesuai KTS (`4–25` karakter). |
-| `nama` | Ya | Nama lengkap santri. |
-| `daerah` | Disarankan | Kode daerah/asrama yang cocok dengan daftar daerah di pengaturan admin (mis. `A`, `B`, `C`, `LPBA`). |
-| `asrama` | Disarankan | Nama asrama/kamar lengkap diawali kode daerah (mis. `A-12`). |
-
-### Response Tidak Ditemukan (`404 Not Found`)
-
-```json
-{
-  "ok": false,
-  "error": "Data santri tidak ditemukan."
-}
-```
+Key ini hanya bisa memakai endpoint tersebut. NIK, KK, alamat, dan data keluarga tidak bisa diakses dengannya.

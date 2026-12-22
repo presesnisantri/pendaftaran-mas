@@ -6,6 +6,7 @@ export interface Env {
   ADMIN_SETUP_KEY?: string;
   SANTRI_API_URL?: string;
   SANTRI_API_KEY?: string;
+  LOOKUP_LIMITER: RateLimit;
 }
 
 export interface AdminSession {

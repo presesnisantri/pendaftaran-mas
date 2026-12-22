@@ -2,16 +2,13 @@ import { Hono } from "hono";
 import type { CabangLomba, Env, Variables } from "../types";
 import {
   cleanText,
-  isValidAsramaForDaerah,
-  isValidNis,
   normalizeDaerah,
   parseDaerahList,
   parseOpsiList,
-  validateImageFile,
   validateNaskahFile,
 } from "../lib/security";
 import { deleteFromGDrive, downloadFromGDrive, uploadToGDrive } from "../lib/gdrive";
-import { lookupSantriFromPesantren } from "../lib/santri";
+import { lookupSantri } from "../lib/santri";
 import {
   applyRegistrationUpdate,
   hashRevisionToken,
@@ -110,6 +107,14 @@ async function getSettingsMap(db: D1Database): Promise<Record<string, string>> {
   return map;
 }
 
+// NIS mudah ditebak berurutan, jadi pencarian dibatasi per IP agar data santri tidak bisa disedot.
+async function isRateLimited(env: Env, scope: string, ip: string | undefined): Promise<boolean> {
+  const { success } = await env.LOOKUP_LIMITER.limit({ key: `${scope}:${ip ?? "unknown"}` });
+  return !success;
+}
+
+const RATE_LIMIT_ERROR = "Terlalu banyak percobaan. Tunggu sekitar 1 menit lalu coba lagi.";
+
 publicRoutes.get("/config", async (c) => {
   const settings = await getSettingsMap(c.env.DB);
   const daerahList = parseDaerahList(settings.daerah_list);
@@ -174,7 +179,6 @@ publicRoutes.get("/config", async (c) => {
       judul_acara: settings.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
       pendaftaran_dibuka: settings.pendaftaran_dibuka !== "false",
       cetak_kartu_aktif: settings.cetak_kartu_aktif === "true",
-      kts_lookup_aktif: settings.kts_lookup_aktif === "true",
       wa_aktif: settings.wa_aktif === "true",
       wa_nomor: settings.wa_nomor || "",
       wa_label: settings.wa_label || "Narahubung",
@@ -193,47 +197,20 @@ publicRoutes.get("/config", async (c) => {
 });
 
 publicRoutes.get("/santri/lookup", async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (await isRateLimited(c.env, "lookup", c.req.header("CF-Connecting-IP"))) {
+    return c.json({ ok: false, error: RATE_LIMIT_ERROR }, 429);
+  }
+
   const settings = await getSettingsMap(c.env.DB);
-  if (settings.kts_lookup_aktif !== "true") {
-    return c.json(
-      {
-        ok: false,
-        code: "disabled",
-        error: "Fitur isi otomatis KTS sedang dinonaktifkan oleh panitia. Silakan pilih asrama secara manual.",
-      },
-      403
-    );
+  const result = await lookupSantri(
+    c.env,
+    cleanText(c.req.query("nis"), 25),
+    parseDaerahList(settings.daerah_list)
+  );
+  if (!result.ok) {
+    return c.json({ ok: false, error: result.error }, result.status);
   }
-
-  const nis = cleanText(c.req.query("nis"), 25);
-  if (!isValidNis(nis)) {
-    return c.json(
-      { ok: false, error: "Format NIS tidak valid (4-25 karakter huruf/angka sesuai KTS)." },
-      400
-    );
-  }
-
-  const result = await lookupSantriFromPesantren(c.env, nis);
-  if (result.status === "not_configured") {
-    return c.json(
-      {
-        ok: false,
-        code: "not_configured",
-        error: "Layanan verifikasi KTS belum terhubung. Silakan pilih daerah secara manual.",
-      },
-      503
-    );
-  }
-  if (result.status === "not_found") {
-    return c.json(
-      { ok: false, error: "Data santri dengan NIS tersebut tidak ditemukan." },
-      404
-    );
-  }
-  if (result.status === "error") {
-    return c.json({ ok: false, error: result.message }, 502);
-  }
-
   return c.json({ ok: true, santri: result.santri });
 });
 
@@ -243,12 +220,11 @@ publicRoutes.post("/register", async (c) => {
     return c.json({ ok: false, error: "Pendaftaran saat ini sedang ditutup oleh panitia." }, 403);
   }
 
-  const formData = await c.req.formData();
-  const daerahList = parseDaerahList(settings.daerah_list);
-  const daerah = normalizeDaerah(formData.get("daerah"), daerahList);
-  if (!daerah) {
-    return c.json({ ok: false, error: "Asrama wajib dipilih terlebih dahulu." }, 400);
+  if (await isRateLimited(c.env, "register", c.req.header("CF-Connecting-IP"))) {
+    return c.json({ ok: false, error: RATE_LIMIT_ERROR }, 429);
   }
+
+  const formData = await c.req.formData();
 
   const cabangId = Number(formData.get("cabang_id"));
   if (!Number.isInteger(cabangId) || cabangId <= 0) {
@@ -284,25 +260,6 @@ publicRoutes.post("/register", async (c) => {
     kategoriPilihan = matched;
   }
 
-  if (cabang.batas_daerah > 0) {
-    const existingReg = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS total FROM pendaftaran WHERE daerah = ? AND cabang_id = ? AND kategori_pilihan = ?"
-    )
-      .bind(daerah, cabang.id, kategoriPilihan)
-      .first<{ total: number }>();
-
-    if ((existingReg?.total ?? 0) >= cabang.batas_daerah) {
-      const label = kategoriPilihan ? `${cabang.nama} (${kategoriPilihan})` : cabang.nama;
-      return c.json(
-        {
-          ok: false,
-          error: `${label} sudah terdaftar untuk Daerah ${daerah}. Hubungi panitia jika perlu menghapus data sebelumnya.`,
-        },
-        409
-      );
-    }
-  }
-
   let rawAnggota: unknown;
   try {
     rawAnggota = JSON.parse(String(formData.get("anggota") || "[]"));
@@ -335,19 +292,11 @@ publicRoutes.post("/register", async (c) => {
     return c.json({ ok: false, error: "Nama tim/regu minimal 2 karakter jika diisi." }, 400);
   }
 
-  const anggotaList: Array<{
-    nama: string;
-    asrama: string;
-    nis: string;
-    peran: string;
-    ktsVerified: boolean;
-  }> = [];
+  const entries: Array<{ nis: string; peran: string }> = [];
   const nisSet = new Set<string>();
 
   for (let i = 0; i < rawAnggota.length; i++) {
     const item = rawAnggota[i] as Record<string, unknown>;
-    const nama = cleanText(item?.nama, 80);
-    const asrama = cleanText(item?.asrama, 60);
     const nis = cleanText(item?.nis, 25);
     const rawPeran = cleanText(item?.peran, 40);
     let peran = "";
@@ -366,71 +315,67 @@ publicRoutes.post("/register", async (c) => {
       peran = matchedPeran;
     }
 
-    if (nama.length < 2) {
-      return c.json({ ok: false, error: `Nama peserta ke-${i + 1} wajib diisi.` }, 400);
-    }
-    if (asrama.length < 2) {
-      return c.json({ ok: false, error: `Asrama peserta ke-${i + 1} wajib diisi.` }, 400);
-    }
-    if (!isValidAsramaForDaerah(asrama, daerah)) {
-      return c.json(
-        {
-          ok: false,
-          error: `Asrama / Kamar peserta ke-${i + 1} harus diawali kode Daerah ${daerah} (contoh: ${daerah}-1, ${daerah} 2, ${daerah}01).`,
-        },
-        400
-      );
-    }
-    if (!isValidNis(nis)) {
-      return c.json(
-        {
-          ok: false,
-          error: `NIS peserta ke-${i + 1} tidak valid (4-25 karakter huruf/angka sesuai KTS).`,
-        },
-        400
-      );
-    }
     if (nisSet.has(nis.toLowerCase())) {
       return c.json({ ok: false, error: `NIS ${nis} duplikat di dalam tim yang sama.` }, 400);
     }
     nisSet.add(nis.toLowerCase());
-    anggotaList.push({ nama, asrama, nis, peran, ktsVerified: item?.kts_verified === true });
+    entries.push({ nis, peran });
+  }
+
+  // Nama, daerah, dan kamar selalu diambil dari sip3; kiriman browser hanya NIS dan peran
+  const daerahList = parseDaerahList(settings.daerah_list);
+  const lookups = await Promise.all(entries.map((e) => lookupSantri(c.env, e.nis, daerahList)));
+  const anggotaList: Array<{ nama: string; asrama: string; nis: string; peran: string }> = [];
+  let daerah = "";
+
+  for (let i = 0; i < lookups.length; i++) {
+    const result = lookups[i];
+    if (!result.ok) {
+      return c.json({ ok: false, error: `Peserta ke-${i + 1}: ${result.error}` }, result.status);
+    }
+    const { santri } = result;
+    daerah ||= santri.daerah;
+    if (santri.daerah !== daerah) {
+      return c.json(
+        {
+          ok: false,
+          error: `${santri.nama} berasal dari Daerah ${santri.daerah}. Semua anggota tim harus dari Daerah ${daerah}.`,
+        },
+        400
+      );
+    }
+    anggotaList.push({
+      nama: santri.nama,
+      asrama: santri.asrama,
+      nis: santri.nis,
+      peran: entries[i].peran,
+    });
+  }
+
+  if (cabang.batas_daerah > 0) {
+    const existingReg = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM pendaftaran WHERE daerah = ? AND cabang_id = ? AND kategori_pilihan = ?"
+    )
+      .bind(daerah, cabang.id, kategoriPilihan)
+      .first<{ total: number }>();
+
+    if ((existingReg?.total ?? 0) >= cabang.batas_daerah) {
+      const label = kategoriPilihan ? `${cabang.nama} (${kategoriPilihan})` : cabang.nama;
+      return c.json(
+        {
+          ok: false,
+          error: `${label} sudah terdaftar untuk Daerah ${daerah}. Hubungi panitia jika perlu menghapus data sebelumnya.`,
+        },
+        409
+      );
+    }
   }
 
   // Validasi file secara ketat (magic bytes) sebelum upload ke Google Drive
-  let validatedKtsFiles: Array<Awaited<ReturnType<typeof validateImageFile>> | null> = [];
-  let validatedKk: Awaited<ReturnType<typeof validateImageFile>> | null = null;
   let validatedNaskah: Awaited<ReturnType<typeof validateNaskahFile>> | null = null;
   let naskahOriginalName = "";
 
   try {
-    for (let i = 0; i < anggotaList.length; i++) {
-      const ktsEntry = formData.get(`kts_${i}`);
-      if (!(ktsEntry instanceof File)) {
-        // Foto KTS hanya boleh dilewati jika NIS lolos verifikasi server-side ke API pesantren
-        if (anggotaList[i].ktsVerified) {
-          const check = await lookupSantriFromPesantren(c.env, anggotaList[i].nis);
-          if (check.status === "found") {
-            validatedKtsFiles.push(null);
-            continue;
-          }
-        }
-        return c.json(
-          { ok: false, error: `Foto KTS peserta ke-${i + 1} wajib diunggah.` },
-          400
-        );
-      }
-      validatedKtsFiles.push(await validateImageFile(ktsEntry, `Foto KTS peserta ke-${i + 1}`));
-    }
-
-    if (cabang.wajib_kk === 1) {
-      const kkEntry = formData.get("kk");
-      if (!(kkEntry instanceof File)) {
-        return c.json({ ok: false, error: "Foto Kartu Keluarga (KK) wajib diunggah." }, 400);
-      }
-      validatedKk = await validateImageFile(kkEntry, "Foto Kartu Keluarga (KK)");
-    }
-
     if (cabang.wajib_naskah === 1) {
       const naskahEntry = formData.get("naskah");
       if (!(naskahEntry instanceof File)) {
@@ -455,39 +400,6 @@ publicRoutes.post("/register", async (c) => {
   let pendaftaranId: number | null = null;
 
   try {
-    const ktsResults: Array<{ fileId: string; driveUrl: string }> = [];
-    for (let i = 0; i < anggotaList.length; i++) {
-      const file = validatedKtsFiles[i];
-      if (!file) {
-        ktsResults.push({ fileId: "", driveUrl: "" });
-        continue;
-      }
-      const member = anggotaList[i];
-      const uploaded = await uploadToGDrive(c.env, {
-        buffer: file.buffer,
-        mimeType: file.mimeType,
-        fileName: `KTS-${i + 1}-${member.nis}.${file.ext}`,
-        daerahFolder,
-        branchFolder,
-        regFolder,
-      });
-      uploadedFileIds.push(uploaded.fileId);
-      ktsResults.push(uploaded);
-    }
-
-    let kkResult: { fileId: string; driveUrl: string } | null = null;
-    if (validatedKk) {
-      kkResult = await uploadToGDrive(c.env, {
-        buffer: validatedKk.buffer,
-        mimeType: validatedKk.mimeType,
-        fileName: `KK-${kodePendaftaran}.${validatedKk.ext}`,
-        daerahFolder,
-        branchFolder,
-        regFolder,
-      });
-      uploadedFileIds.push(kkResult.fileId);
-    }
-
     let naskahResult: { fileId: string; driveUrl: string } | null = null;
     if (validatedNaskah) {
       naskahResult = await uploadToGDrive(c.env, {
@@ -506,9 +418,9 @@ publicRoutes.post("/register", async (c) => {
         ? await c.env.DB.prepare(
             `INSERT INTO pendaftaran (
               kode_pendaftaran, daerah, cabang_id, kategori_pilihan, nama_tim, nama_utama, asrama_utama, nis_utama,
-              kk_file_id, kk_drive_url, naskah_file_id, naskah_drive_url, naskah_nama_file
+              naskah_file_id, naskah_drive_url, naskah_nama_file
             )
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             WHERE (
               SELECT COUNT(*) FROM pendaftaran
               WHERE daerah = ? AND cabang_id = ? AND kategori_pilihan = ?
@@ -523,8 +435,6 @@ publicRoutes.post("/register", async (c) => {
               utama.nama,
               utama.asrama,
               utama.nis,
-              kkResult?.fileId ?? null,
-              kkResult?.driveUrl ?? null,
               naskahResult?.fileId ?? null,
               naskahResult?.driveUrl ?? null,
               naskahOriginalName || null,
@@ -537,8 +447,8 @@ publicRoutes.post("/register", async (c) => {
         : await c.env.DB.prepare(
             `INSERT INTO pendaftaran (
               kode_pendaftaran, daerah, cabang_id, kategori_pilihan, nama_tim, nama_utama, asrama_utama, nis_utama,
-              kk_file_id, kk_drive_url, naskah_file_id, naskah_drive_url, naskah_nama_file
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              naskah_file_id, naskah_drive_url, naskah_nama_file
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
             .bind(
               kodePendaftaran,
@@ -549,8 +459,6 @@ publicRoutes.post("/register", async (c) => {
               utama.nama,
               utama.asrama,
               utama.nis,
-              kkResult?.fileId ?? null,
-              kkResult?.driveUrl ?? null,
               naskahResult?.fileId ?? null,
               naskahResult?.driveUrl ?? null,
               naskahOriginalName || null
@@ -575,16 +483,14 @@ publicRoutes.post("/register", async (c) => {
       c.env.DB.prepare(
         `INSERT INTO peserta_anggota (
           pendaftaran_id, urutan, nama, asrama, nis, peran, kts_file_id, kts_drive_url
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, '', '')`
       ).bind(
         pendaftaranId,
         idx + 1,
         member.nama,
         member.asrama,
         member.nis,
-        member.peran,
-        ktsResults[idx].fileId,
-        ktsResults[idx].driveUrl
+        member.peran
       )
     );
 
@@ -778,9 +684,7 @@ publicRoutes.get("/revisi/:token", async (c) => {
       peran_anggota_list: row.kategori === "tim" ? parseOpsiList(row.peran_anggota_opsi) : [],
       nama_tim: row.nama_tim || "",
       nama_tim_aktif: row.nama_tim_aktif === 1,
-      wajib_kk: row.wajib_kk === 1,
       wajib_naskah: row.wajib_naskah === 1,
-      has_kk: Boolean(row.kk_file_id),
       has_naskah: Boolean(row.naskah_file_id),
       naskah_nama_file: row.naskah_nama_file || null,
       revisi_catatan: row.revisi_catatan || "",
@@ -792,7 +696,6 @@ publicRoutes.get("/revisi/:token", async (c) => {
         asrama: a.asrama,
         nis: a.nis,
         peran: a.peran || "",
-        has_kts: Boolean(a.kts_file_id),
       })),
     },
   });
@@ -1027,7 +930,6 @@ publicRoutes.get("/asrama/:token", async (c) => {
 
     const anggota = anggotaMap.get(r.id) ?? [];
     const hasAllKts = anggota.length > 0 && anggota.every((a) => a.has_kts);
-    const hasKk = r.wajib_kk ? Boolean(r.kk_file_id) : true;
     const hasNaskah = r.wajib_naskah ? Boolean(r.naskah_file_id) : true;
 
     return {
@@ -1046,11 +948,10 @@ publicRoutes.get("/asrama/:token", async (c) => {
       berkas: {
         kts: hasAllKts,
         kk: Boolean(r.kk_file_id),
-        wajib_kk: Boolean(r.wajib_kk),
         naskah: Boolean(r.naskah_file_id),
         wajib_naskah: Boolean(r.wajib_naskah),
         naskah_nama_file: r.naskah_nama_file || "",
-        lengkap: hasAllKts && hasKk && hasNaskah,
+        lengkap: hasNaskah,
       },
       anggota,
       created_at: r.created_at,

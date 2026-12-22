@@ -12,3 +12,8 @@ GDRIVE_SECRET="ganti-dengan-secret-gdrive-acak-minimal-32-karakter"
 
 # Kunci sekali pakai untuk membuat akun admin pertama lewat /api/admin/bootstrap
 ADMIN_SETUP_KEY="ganti-dengan-kunci-setup-admin-acak"
+
+# API data santri sip3 (wajib). Buat key di server sip3:
+#   php artisan integration:issue-token --institution=mas --lookup
+SANTRI_API_URL="http://localhost:8000/api/v1/integration/santri"
+SANTRI_API_KEY="ganti-dengan-token-dari-sip3"

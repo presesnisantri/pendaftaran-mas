@@ -49,7 +49,6 @@ export interface PublicConfig {
     judul_acara: string;
     pendaftaran_dibuka: boolean;
     cetak_kartu_aktif: boolean;
-    kts_lookup_aktif: boolean;
     wa_aktif: boolean;
     wa_nomor: string;
     wa_label: string;
@@ -126,9 +125,7 @@ export interface RevisionPayload {
   peran_anggota_list: string[];
   nama_tim: string;
   nama_tim_aktif: boolean;
-  wajib_kk: boolean;
   wajib_naskah: boolean;
-  has_kk: boolean;
   has_naskah: boolean;
   naskah_nama_file: string | null;
   revisi_catatan: string;
@@ -140,7 +137,6 @@ export interface RevisionPayload {
     asrama: string;
     nis: string;
     peran: string;
-    has_kts: boolean;
   }>;
 }
 

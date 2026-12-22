@@ -6,13 +6,12 @@ import {
   CheckCircle2,
   Clock,
   FileText,
-  ImagePlus,
   Loader2,
   Save,
   X,
 } from "lucide-react";
-import { apiJson, isValidAsramaForDaerah, type RevisionPayload } from "@/lib/api";
-import { compressImageFile } from "@/lib/image-compress";
+import { apiJson, type RevisionPayload } from "@/lib/api";
+import { SantriIdentity, SantriLookup } from "@/components/santri-lookup";
 import {
   RippleButton,
   RippleButtonRipples,
@@ -25,7 +24,7 @@ interface MemberDraft {
   asrama: string;
   nis: string;
   peran: string;
-  has_kts: boolean;
+  perbarui: boolean;
 }
 
 function formatExpiry(ms: number): string {
@@ -55,8 +54,7 @@ export function EditRegistrationPage({
   const [namaTim, setNamaTim] = React.useState("");
   const [members, setMembers] = React.useState<MemberDraft[]>([]);
 
-  const [ktsFiles, setKtsFiles] = React.useState<Record<number, File | null>>({});
-  const [kkFile, setKkFile] = React.useState<File | null>(null);
+  const [editingId, setEditingId] = React.useState<number | null>(null);
   const [naskahFile, setNaskahFile] = React.useState<File | null>(null);
 
   const [submitError, setSubmitError] = React.useState("");
@@ -82,7 +80,7 @@ export function EditRegistrationPage({
         setData(res.revisi);
         setKategoriPilihan(res.revisi.kategori_pilihan || "");
         setNamaTim(res.revisi.nama_tim || "");
-        setMembers(res.revisi.anggota.map((a) => ({ ...a })));
+        setMembers(res.revisi.anggota.map((a) => ({ ...a, perbarui: false })));
       })
       .catch((err) => {
         setLoadError(
@@ -96,25 +94,6 @@ export function EditRegistrationPage({
 
   const updateMember = (id: number, patch: Partial<MemberDraft>) => {
     setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
-  };
-
-  const handleImagePick = async (
-    file: File | undefined,
-    onSet: (f: File | null) => void,
-    label: string
-  ) => {
-    if (!file) return;
-    setSubmitError("");
-    try {
-      const compressed = await compressImageFile(file);
-      if (compressed.size > 3 * 1024 * 1024) {
-        setSubmitError(`${label} maksimal 3 MB setelah kompresi.`);
-        return;
-      }
-      onSet(compressed);
-    } catch {
-      setSubmitError(`Gagal memproses ${label}. Pastikan file berupa gambar JPG/PNG/WebP.`);
-    }
   };
 
   const handleNaskahPick = (file: File | undefined) => {
@@ -146,29 +125,12 @@ export function EditRegistrationPage({
       return;
     }
 
-    const seenNis = new Set<string>();
+    if (editingId !== null) {
+      setSubmitError("Selesaikan atau batalkan penggantian NIS terlebih dahulu.");
+      return;
+    }
     for (let i = 0; i < members.length; i++) {
       const m = members[i];
-      if (m.nama.trim().length < 2) {
-        setSubmitError(`Nama peserta ke-${i + 1} minimal 2 karakter.`);
-        return;
-      }
-      if (!isValidAsramaForDaerah(m.asrama, data.daerah)) {
-        setSubmitError(
-          `Asrama peserta ke-${i + 1} harus diawali kode Daerah ${data.daerah} (contoh: ${data.daerah}-1, ${data.daerah} 2).`
-        );
-        return;
-      }
-      if (!/^[A-Za-z0-9._-]{4,25}$/.test(m.nis.trim())) {
-        setSubmitError(`NIS peserta ke-${i + 1} tidak valid (4-25 karakter huruf/angka).`);
-        return;
-      }
-      const nisKey = m.nis.trim().toLowerCase();
-      if (seenNis.has(nisKey)) {
-        setSubmitError(`NIS ${m.nis.trim()} duplikat di dalam tim yang sama.`);
-        return;
-      }
-      seenNis.add(nisKey);
       if (data.peran_anggota_list.length > 0 && !m.peran) {
         setSubmitError(`Peran peserta ke-${i + 1} wajib dipilih.`);
         return;
@@ -183,21 +145,13 @@ export function EditRegistrationPage({
       JSON.stringify(
         members.map((m) => ({
           id: m.id,
-          nama: m.nama.trim(),
-          asrama: m.asrama.trim(),
-          nis: m.nis.trim(),
+          nis: m.nis,
           peran: m.peran,
+          perbarui: m.perbarui,
         }))
       )
     );
 
-    members.forEach((m, idx) => {
-      const f = ktsFiles[m.id];
-      if (f) {
-        formData.append(`kts_${idx}`, f);
-      }
-    });
-    if (kkFile) formData.append("kk", kkFile);
     if (naskahFile) formData.append("naskah", naskahFile);
 
     setSubmitting(true);
@@ -319,7 +273,7 @@ export function EditRegistrationPage({
               {judulAcara}
             </h1>
             <p className="mt-1 text-[13px] text-[#6B6B70] dark:text-[#9CAFA3]">
-              Perbaiki data atau unggah ulang berkas yang diminta panitia.
+              Perbaiki data yang diminta panitia.
             </p>
           </div>
 
@@ -409,7 +363,6 @@ export function EditRegistrationPage({
 
             {/* Data Peserta */}
             {members.map((m, idx) => {
-              const selectedKts = ktsFiles[m.id] ?? null;
               return (
                 <div
                   key={m.id}
@@ -427,63 +380,32 @@ export function EditRegistrationPage({
                   </div>
 
                   <div className="space-y-2.5">
-                    <div>
-                      <label
-                        htmlFor={`rev_nama_${m.id}`}
-                        className="block text-[12px] font-medium text-[#6B6B70] dark:text-[#9CAFA3]"
-                      >
-                        Nama Lengkap
-                      </label>
-                      <input
-                        id={`rev_nama_${m.id}`}
-                        type="text"
-                        required
-                        value={m.nama}
-                        onChange={(e) => updateMember(m.id, { nama: e.target.value })}
-                        className="mt-1 h-11 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[14px] outline-none focus:border-[#15803D] dark:border-[#243B2E] dark:bg-[#0B1711]"
+                    {editingId === m.id ? (
+                      <SantriLookup
+                        id={`rev_nis_${m.id}`}
+                        initialNis={m.nis}
+                        requiredDaerah={data.daerah}
+                        takenNis={members.filter((o) => o.id !== m.id).map((o) => o.nis)}
+                        onConfirm={({ nis, nama, asrama }) => {
+                          updateMember(m.id, { nis, nama, asrama, perbarui: true });
+                          setEditingId(null);
+                          setSubmitError("");
+                        }}
+                        onCancel={() => setEditingId(null)}
                       />
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor={`rev_asrama_${m.id}`}
-                          className="block text-[12px] font-medium text-[#6B6B70] dark:text-[#9CAFA3]"
+                    ) : (
+                      <>
+                        <SantriIdentity santri={{ ...m, daerah: data.daerah }} />
+                        <button
+                          type="button"
+                          disabled={editingId !== null}
+                          onClick={() => setEditingId(m.id)}
+                          className="h-11 w-full rounded-[10px] bg-[#E3F1E8] text-[14px] font-semibold text-[#166534] hover:bg-[#d4eadb] disabled:opacity-50 dark:bg-[#122D1E] dark:text-[#86EFAC]"
                         >
-                          Asrama / Kamar
-                        </label>
-                        <input
-                          id={`rev_asrama_${m.id}`}
-                          type="text"
-                          required
-                          value={m.asrama}
-                          onChange={(e) =>
-                            updateMember(m.id, { asrama: e.target.value })
-                          }
-                          placeholder={`Contoh: ${data.daerah}-1`}
-                          className="mt-1 h-11 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[14px] outline-none focus:border-[#15803D] dark:border-[#243B2E] dark:bg-[#0B1711]"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor={`rev_nis_${m.id}`}
-                          className="block text-[12px] font-medium text-[#6B6B70] dark:text-[#9CAFA3]"
-                        >
-                          NIS (sesuai KTS)
-                        </label>
-                        <input
-                          id={`rev_nis_${m.id}`}
-                          type="text"
-                          required
-                          value={m.nis}
-                          onChange={(e) =>
-                            updateMember(m.id, { nis: e.target.value })
-                          }
-                          className="mt-1 h-11 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[14px] outline-none focus:border-[#15803D] dark:border-[#243B2E] dark:bg-[#0B1711]"
-                        />
-                      </div>
-                    </div>
+                          Ganti atau perbarui dari NIS
+                        </button>
+                      </>
+                    )}
 
                     {data.peran_anggota_list.length > 0 && (
                       <div>
@@ -510,111 +432,16 @@ export function EditRegistrationPage({
                       </div>
                     )}
 
-                    {/* Ganti Foto KTS (opsional) */}
-                    <div className="pt-1">
-                      <p className="text-[12px] font-medium text-[#6B6B70] dark:text-[#9CAFA3]">
-                        Foto KTS (Opsional — pilih file baru hanya jika ingin mengganti)
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-dashed border-[#15803D]/50 bg-[#E3F1E8]/40 px-3 py-2 text-[13px] font-medium text-[#166534] hover:bg-[#E3F1E8] dark:border-[#4ADE80]/40 dark:bg-[#122D1E]/70 dark:text-[#86EFAC]">
-                          <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                          <span>
-                            {selectedKts ? "Ganti Pilihan" : "Pilih Foto KTS Baru"}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              handleImagePick(
-                                e.target.files?.[0],
-                                (file) =>
-                                  setKtsFiles((prev) => ({
-                                    ...prev,
-                                    [m.id]: file,
-                                  })),
-                                `Foto KTS peserta ke-${idx + 1}`
-                              );
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        {selectedKts ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-1 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
-                            {selectedKts.name}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setKtsFiles((prev) => ({ ...prev, [m.id]: null }))
-                              }
-                              aria-label="Batalkan pilihan foto KTS baru"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </span>
-                        ) : (
-                          <span className="text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                            {m.has_kts
-                              ? "Memakai foto KTS sebelumnya"
-                              : "Belum ada foto KTS"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
                   </div>
                 </div>
               );
             })}
 
-            {/* Berkas KK & Naskah */}
-            {(data.wajib_kk || data.has_kk || data.wajib_naskah || data.has_naskah) && (
+            {/* Berkas Naskah */}
+            {(data.wajib_naskah || data.has_naskah) && (
               <div className="space-y-3 rounded-[12px] bg-white p-4 shadow-sm dark:bg-[#101E17] dark:shadow-[0_0_0_1px_rgba(134,239,172,0.1)]">
                 <h2 className="text-[14px] font-semibold">Berkas Pendukung</h2>
 
-                {(data.wajib_kk || data.has_kk) && (
-                  <div>
-                    <p className="text-[12px] font-medium text-[#6B6B70] dark:text-[#9CAFA3]">
-                      Foto Kartu Keluarga (KK) — opsional ganti
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-dashed border-[#15803D]/50 bg-[#E3F1E8]/40 px-3 py-2 text-[13px] font-medium text-[#166534] hover:bg-[#E3F1E8] dark:border-[#4ADE80]/40 dark:bg-[#122D1E]/70 dark:text-[#86EFAC]">
-                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                        <span>{kkFile ? "Ganti Pilihan" : "Pilih Foto KK Baru"}</span>
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          className="hidden"
-                          onChange={(e) => {
-                            handleImagePick(
-                              e.target.files?.[0],
-                              setKkFile,
-                              "Foto Kartu Keluarga (KK)"
-                            );
-                            e.target.value = "";
-                          }}
-                        />
-                      </label>
-                      {kkFile ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F1E8] px-2.5 py-1 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
-                          {kkFile.name}
-                          <button
-                            type="button"
-                            onClick={() => setKkFile(null)}
-                            aria-label="Batalkan pilihan foto KK baru"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </span>
-                      ) : (
-                        <span className="text-[12px] text-[#6B6B70] dark:text-[#9CAFA3]">
-                          {data.has_kk ? "Memakai foto KK sebelumnya" : "Belum diunggah"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {(data.wajib_naskah || data.has_naskah) && (
                   <div>
                     <p className="text-[12px] font-medium text-[#6B6B70] dark:text-[#9CAFA3]">
                       File Naskah (PDF / Word) — opsional ganti
@@ -655,7 +482,6 @@ export function EditRegistrationPage({
                       )}
                     </div>
                   </div>
-                )}
               </div>
             )}
 
