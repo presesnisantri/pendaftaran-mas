@@ -5,7 +5,9 @@ import {
   normalizeDaerah,
   parseDaerahList,
   parseOpsiList,
+  validateImageFile,
   validateNaskahFile,
+  type ValidatedFile,
 } from "../lib/security";
 import { deleteFromGDrive, downloadFromGDrive, uploadToGDrive } from "../lib/gdrive";
 import { lookupSantri } from "../lib/santri";
@@ -179,6 +181,7 @@ publicRoutes.get("/config", async (c) => {
       judul_acara: settings.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
       pendaftaran_dibuka: settings.pendaftaran_dibuka !== "false",
       cetak_kartu_aktif: settings.cetak_kartu_aktif === "true",
+      wajib_upload_kts: settings.wajib_upload_kts === "true",
       wa_aktif: settings.wa_aktif === "true",
       wa_nomor: settings.wa_nomor || "",
       wa_label: settings.wa_label || "Narahubung",
@@ -372,10 +375,27 @@ publicRoutes.post("/register", async (c) => {
   }
 
   // Validasi file secara ketat (magic bytes) sebelum upload ke Google Drive
+  const wajibUploadKts = settings.wajib_upload_kts === "true";
+  const validatedKtsFiles: Array<ValidatedFile | null> = [];
   let validatedNaskah: Awaited<ReturnType<typeof validateNaskahFile>> | null = null;
   let naskahOriginalName = "";
 
   try {
+    if (wajibUploadKts) {
+      for (let i = 0; i < anggotaList.length; i++) {
+        const ktsEntry = formData.get(`kts_${i}`);
+        if (!(ktsEntry instanceof File) || ktsEntry.size === 0) {
+          return c.json(
+            { ok: false, error: `Foto KTS peserta ke-${i + 1} wajib diunggah.` },
+            400
+          );
+        }
+        validatedKtsFiles.push(
+          await validateImageFile(ktsEntry, `Foto KTS peserta ke-${i + 1}`)
+        );
+      }
+    }
+
     if (cabang.wajib_naskah === 1) {
       const naskahEntry = formData.get("naskah");
       if (!(naskahEntry instanceof File)) {
@@ -400,6 +420,25 @@ publicRoutes.post("/register", async (c) => {
   let pendaftaranId: number | null = null;
 
   try {
+    const ktsResults: Array<{ fileId: string; driveUrl: string } | null> = [];
+    for (let i = 0; i < anggotaList.length; i++) {
+      const validatedKts = validatedKtsFiles[i] ?? null;
+      if (!validatedKts) {
+        ktsResults.push(null);
+        continue;
+      }
+      const res = await uploadToGDrive(c.env, {
+        buffer: validatedKts.buffer,
+        mimeType: validatedKts.mimeType,
+        fileName: `KTS-${kodePendaftaran}-${i + 1}.${validatedKts.ext}`,
+        daerahFolder,
+        branchFolder,
+        regFolder,
+      });
+      uploadedFileIds.push(res.fileId);
+      ktsResults.push(res);
+    }
+
     let naskahResult: { fileId: string; driveUrl: string } | null = null;
     if (validatedNaskah) {
       naskahResult = await uploadToGDrive(c.env, {
@@ -483,14 +522,16 @@ publicRoutes.post("/register", async (c) => {
       c.env.DB.prepare(
         `INSERT INTO peserta_anggota (
           pendaftaran_id, urutan, nama, asrama, nis, peran, kts_file_id, kts_drive_url
-        ) VALUES (?, ?, ?, ?, ?, ?, '', '')`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         pendaftaranId,
         idx + 1,
         member.nama,
         member.asrama,
         member.nis,
-        member.peran
+        member.peran,
+        ktsResults[idx]?.fileId ?? "",
+        ktsResults[idx]?.driveUrl ?? ""
       )
     );
 

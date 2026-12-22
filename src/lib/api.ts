@@ -49,6 +49,7 @@ export interface PublicConfig {
     judul_acara: string;
     pendaftaran_dibuka: boolean;
     cetak_kartu_aktif: boolean;
+    wajib_upload_kts?: boolean;
     wa_aktif: boolean;
     wa_nomor: string;
     wa_label: string;

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   Copy,
   FileText,
+  Image as ImageIcon,
   Loader2,
   Plus,
   Trash2,
@@ -37,6 +38,7 @@ interface MemberDraft {
   key: number;
   santri: SantriProfile | null;
   peran: string;
+  ktsFile: File | null;
 }
 
 const GREEN_SCOPE_STYLE = {
@@ -61,7 +63,7 @@ const PUBLIC_DIVIDER = "ml-4 h-[0.5px] bg-[#C6C6C8]/80 dark:bg-[#262626]";
 let memberKey = 0;
 
 function newMember(santri: SantriProfile | null = null): MemberDraft {
-  return { key: ++memberKey, santri, peran: "" };
+  return { key: ++memberKey, santri, peran: "", ktsFile: null };
 }
 
 function formatFileSize(bytes: number): string {
@@ -385,6 +387,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
   function validateForm(): string | null {
     if (!selectedCabang || !selectedDaerah) return "Data cabang atau daerah belum lengkap.";
+    const wajibUploadKts = Boolean(config?.settings.wajib_upload_kts);
 
     for (let i = 0; i < members.length; i++) {
       if (!members[i].santri) {
@@ -392,6 +395,9 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
       }
       if (selectedCabang.peran_anggota_list.length > 0 && !members[i].peran) {
         return `Pilih kategori / peran untuk peserta ke-${i + 1}.`;
+      }
+      if (wajibUploadKts && !members[i].ktsFile) {
+        return `Unggah foto KTS untuk peserta ke-${i + 1}.`;
       }
     }
 
@@ -443,6 +449,11 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
         "anggota",
         JSON.stringify(members.map((m) => ({ nis: m.santri?.nis, peran: m.peran })))
       );
+      if (config?.settings.wajib_upload_kts) {
+        members.forEach((m, idx) => {
+          if (m.ktsFile) fd.append(`kts_${idx}`, m.ktsFile);
+        });
+      }
       if (selectedCabang.wajib_naskah === 1 && naskahFile) {
         fd.append("naskah", naskahFile);
       }
@@ -1010,6 +1021,14 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                                 <p className={`mt-0.5 text-[13px] ${PUBLIC_MUTED_TEXT}`}>
                                   {m.santri?.asrama} · NIS {m.santri?.nis}
                                 </p>
+                                {config?.settings.wajib_upload_kts && m.ktsFile && (
+                                  <p className={`mt-1 flex items-center gap-1.5 text-[12px] ${PUBLIC_MUTED_TEXT}`}>
+                                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[#15803D] dark:text-[#4ADE80]" aria-hidden="true" />
+                                    <span className="truncate">
+                                      KTS: {m.ktsFile.name} · {formatFileSize(m.ktsFile.size)}
+                                    </span>
+                                  </p>
+                                )}
                               </div>
                               {m.peran && (
                                 <span className="shrink-0 rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
@@ -1309,6 +1328,69 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
                                   label: p,
                                 }))}
                               />
+                            </div>
+                          )}
+
+                          {config?.settings.wajib_upload_kts && (
+                            <div>
+                              <label
+                                htmlFor={`kts_${member.key}`}
+                                className={`block px-1 text-[13px] font-medium ${PUBLIC_MUTED_TEXT}`}
+                              >
+                                Foto KTS Peserta{" "}
+                                {selectedCabang?.kategori === "tim" ? idx + 1 : ""}{" "}
+                                <span className="text-[#FF3B30]">*</span>
+                              </label>
+                              <label
+                                htmlFor={`kts_${member.key}`}
+                                className="mt-1.5 flex min-h-[76px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-[#C6C6C8] bg-white px-4 py-3 text-center transition-[background-color,transform] duration-150 ease-out hover:bg-[#F9F9FB] active:scale-[0.99] focus-within:ring-2 focus-within:ring-[#15803D] dark:border-[#3A3A3A] dark:bg-[#141414] dark:hover:bg-[#1F1F1F]"
+                              >
+                                {member.ktsFile ? (
+                                  <div className="flex w-full items-center gap-3 text-left">
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#E3F1E8] text-[#15803D] dark:bg-[#122D1E] dark:text-[#4ADE80]">
+                                      <ImageIcon className="h-5 w-5" aria-hidden="true" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <span className="inline-flex max-w-full items-center rounded-full bg-[#E3F1E8] px-2.5 py-0.5 text-[12px] font-medium text-[#166534] dark:bg-[#122D1E] dark:text-[#86EFAC]">
+                                        <span className="truncate">{member.ktsFile.name}</span>
+                                      </span>
+                                      <p className={`mt-0.5 text-[12px] ${PUBLIC_MUTED_TEXT}`}>
+                                        {formatFileSize(member.ktsFile.size)} · Ketuk untuk ganti
+                                      </p>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-col items-center gap-0.5">
+                                    <div className="flex items-center gap-2 text-[#15803D] dark:text-[#4ADE80]">
+                                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                                      <span className="text-[15px] font-semibold">
+                                        Pilih foto KTS
+                                      </span>
+                                    </div>
+                                    <span className={`text-[12px] ${PUBLIC_MUTED_TEXT}`}>
+                                      JPG, PNG, atau WebP (maks. 3 MB)
+                                    </span>
+                                  </div>
+                                )}
+                                <input
+                                  id={`kts_${member.key}`}
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  onChange={(e) => {
+                                    const picked = e.target.files?.[0] ?? null;
+                                    if (picked && picked.size > 3 * 1024 * 1024) {
+                                      setSubmitError(
+                                        `Foto KTS peserta ke-${idx + 1} terlalu besar (maks. 3 MB).`
+                                      );
+                                      e.target.value = "";
+                                      return;
+                                    }
+                                    updateMember(member.key, { ktsFile: picked });
+                                    setSubmitError("");
+                                  }}
+                                  className="sr-only"
+                                />
+                              </label>
                             </div>
                           )}
                         </motion.fieldset>

@@ -1055,6 +1055,7 @@ adminRoutes.get("/settings", async (c) => {
     settings: {
       cetak_kartu_aktif: map.cetak_kartu_aktif === "true",
       pendaftaran_dibuka: map.pendaftaran_dibuka !== "false",
+      wajib_upload_kts: map.wajib_upload_kts === "true",
       judul_acara: map.judul_acara || "Musabaqah Akhirus Sanah (MAS)",
       wa_aktif: map.wa_aktif === "true",
       wa_nomor: map.wa_nomor || "",
@@ -1076,6 +1077,7 @@ adminRoutes.put("/settings", async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   const cetakKartu = body?.cetak_kartu_aktif ? "true" : "false";
   const pendaftaranDibuka = body?.pendaftaran_dibuka ? "true" : "false";
+  const wajibUploadKts = body?.wajib_upload_kts ? "true" : "false";
   const judulAcara = cleanText(body?.judul_acara, 100) || "Musabaqah Akhirus Sanah (MAS)";
   const waAktif = body?.wa_aktif ? "true" : "false";
   const waPesan = cleanText(body?.wa_pesan, 300);
@@ -1170,6 +1172,9 @@ adminRoutes.put("/settings", async (c) => {
     c.env.DB.prepare(
       "INSERT INTO app_settings (key, value) VALUES ('cetak_kartu_aktif', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     ).bind(cetakKartu),
+    c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('wajib_upload_kts', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(wajibUploadKts),
     c.env.DB.prepare(
       "INSERT INTO app_settings (key, value) VALUES ('pendaftaran_dibuka', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     ).bind(pendaftaranDibuka),

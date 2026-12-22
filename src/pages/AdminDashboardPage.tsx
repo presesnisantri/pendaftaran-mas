@@ -2,6 +2,7 @@ import * as React from "react";
 import { motion } from "motion/react";
 import {
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -271,10 +272,12 @@ export function AdminDashboardPage({
   const [judulAcara, setJudulAcara] = React.useState("Musabaqah Akhirus Sanah (MAS)");
   const [pendaftaranDibuka, setPendaftaranDibuka] = React.useState(true);
   const [cetakKartuAktif, setCetakKartuAktif] = React.useState(false);
+  const [wajibUploadKts, setWajibUploadKts] = React.useState(false);
   const [waAktif, setWaAktif] = React.useState(false);
   const [waContacts, setWaContacts] = React.useState<WaContact[]>([
     { label: "Narahubung", nomor: "", pesan: "" },
   ]);
+  const [waContactsOpen, setWaContactsOpen] = React.useState(false);
   const [waPesan, setWaPesan] = React.useState(
     "Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya tentang pendaftaran lomba."
   );
@@ -528,6 +531,7 @@ export function AdminDashboardPage({
             judul_acara: string;
             pendaftaran_dibuka: boolean;
             cetak_kartu_aktif: boolean;
+            wajib_upload_kts?: boolean;
             wa_aktif: boolean;
             wa_nomor: string;
             wa_label: string;
@@ -554,6 +558,7 @@ export function AdminDashboardPage({
       setJudulAcara(stg.settings.judul_acara);
       setPendaftaranDibuka(stg.settings.pendaftaran_dibuka);
       setCetakKartuAktif(stg.settings.cetak_kartu_aktif);
+      setWajibUploadKts(Boolean(stg.settings.wajib_upload_kts));
       setWaAktif(stg.settings.wa_aktif);
       const loadedContacts =
         stg.settings.wa_contacts && stg.settings.wa_contacts.length > 0
@@ -1015,6 +1020,7 @@ export function AdminDashboardPage({
           judul_acara: nextJudul,
           pendaftaran_dibuka: pendaftaranDibuka,
           cetak_kartu_aktif: cetakKartuAktif,
+          wajib_upload_kts: wajibUploadKts,
           wa_aktif: waAktif,
           wa_contacts: nextContacts,
           wa_pesan: nextWaPesan,
@@ -1102,6 +1108,8 @@ export function AdminDashboardPage({
           setPendaftaranDibuka={setPendaftaranDibuka}
           cetakKartuAktif={cetakKartuAktif}
           setCetakKartuAktif={setCetakKartuAktif}
+          wajibUploadKts={wajibUploadKts}
+          setWajibUploadKts={setWajibUploadKts}
           waAktif={waAktif}
           setWaAktif={setWaAktif}
           waContacts={waContacts}
@@ -1831,6 +1839,22 @@ export function AdminDashboardPage({
                       />
                     </div>
 
+                    <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                      <div>
+                        <label htmlFor="sw_wajib_kts" className="text-sm font-medium">
+                          Wajib Upload Foto KTS
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          Jika aktif, peserta wajib mengunggah foto KTS sebagai bukti santri aktif. Nonaktifkan jika cukup dengan scan QR KTS / input NIS.
+                        </p>
+                      </div>
+                      <Switch
+                        id="sw_wajib_kts"
+                        checked={wajibUploadKts}
+                        onCheckedChange={setWajibUploadKts}
+                      />
+                    </div>
+
                     <div className="space-y-3 rounded-lg border p-4">
                       <div>
                         <h3 className="text-sm font-medium">Daftar Asrama</h3>
@@ -1884,13 +1908,6 @@ export function AdminDashboardPage({
                         />
                       </div>
                     </div>
-
-                    <div className="hidden lg:block lg:pt-2">
-                      <RippleButton type="submit" disabled={savingSettings}>
-                        {savingSettings ? "Menyimpan..." : "Simpan Pengaturan"}
-                        <RippleButtonRipples />
-                      </RippleButton>
-                    </div>
                   </div>
 
                   {/* Kolom Kanan: Floating WhatsApp Narahubung */}
@@ -1914,7 +1931,23 @@ export function AdminDashboardPage({
                     <div className="space-y-4 border-t pt-4">
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-medium">Daftar Nomor Narahubung</span>
+                          <button
+                            type="button"
+                            onClick={() => setWaContactsOpen((prev) => !prev)}
+                            aria-expanded={waContactsOpen}
+                            aria-controls="wa-contacts-panel"
+                            className="inline-flex items-center gap-2 rounded-md py-1 pr-2 text-left text-sm font-medium transition-colors hover:text-foreground/80"
+                          >
+                            <ChevronDown
+                              className={`size-4 text-muted-foreground transition-transform duration-200 ${
+                                waContactsOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                            <span>Daftar Nomor Narahubung</span>
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                              {waContacts.length}
+                            </span>
+                          </button>
                           <Button
                             type="button"
                             variant="outline"
@@ -1928,6 +1961,7 @@ export function AdminDashboardPage({
                               ];
                               waContactsRef.current = next;
                               setWaContacts(next);
+                              setWaContactsOpen(true);
                             }}
                           >
                             <Plus className="mr-1 size-3.5" />
@@ -1935,8 +1969,19 @@ export function AdminDashboardPage({
                           </Button>
                         </div>
 
-                        <div className="space-y-3">
-                          {waContacts.map((contact, idx) => (
+                        <div
+                          id="wa-contacts-panel"
+                          aria-hidden={!waContactsOpen}
+                          inert={!waContactsOpen ? true : undefined}
+                          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                            waContactsOpen
+                              ? "grid-rows-[1fr] opacity-100"
+                              : "grid-rows-[0fr] opacity-0"
+                          }`}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="space-y-3 pt-1">
+                              {waContacts.map((contact, idx) => (
                             <div
                               key={idx}
                               className="space-y-3 rounded-lg border bg-muted/20 p-3.5"
@@ -2047,6 +2092,8 @@ export function AdminDashboardPage({
                               </div>
                             </div>
                           ))}
+                            </div>
+                          </div>
                         </div>
                         <p className="text-xs text-muted-foreground">
                           Format 08... otomatis diubah ke wa.me. Jika lebih dari 1 nomor, peserta memilih saat klik tombol WA.
@@ -2133,7 +2180,7 @@ export function AdminDashboardPage({
                   </div>
                 </div>
 
-                <div className="lg:hidden">
+                <div className="flex justify-end border-t pt-4">
                   <RippleButton type="submit" disabled={savingSettings} className="w-full sm:w-auto">
                     {savingSettings ? "Menyimpan..." : "Simpan Pengaturan"}
                     <RippleButtonRipples />
