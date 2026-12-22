@@ -149,6 +149,10 @@ export interface AnggotaRow {
   asrama: string;
   nis: string;
   peran?: string;
+  tempat_lahir?: string;
+  tanggal_lahir?: string;
+  kecamatan?: string;
+  kota?: string;
   kts_file_id: string;
   kts_drive_url: string;
 }

@@ -124,6 +124,8 @@ const EXPORT_COLUMNS = [
   { key: "tanggal_lahir", label: "Tanggal Lahir" },
   { key: "nama_ayah", label: "Nama Ayah" },
   { key: "alamat", label: "Alamat" },
+  { key: "kecamatan", label: "Kecamatan" },
+  { key: "kota", label: "Kota/Kabupaten" },
   { key: "link_naskah", label: "Link Naskah" },
   { key: "status", label: "Status" },
   { key: "catatan_admin", label: "Catatan Admin" },
@@ -131,7 +133,7 @@ const EXPORT_COLUMNS = [
 ] as const;
 
 const EXPORT_COLUMN_KEYS = EXPORT_COLUMNS.map((c) => c.key);
-const EXPORT_COLUMNS_STORAGE_KEY = "mas_admin_export_columns_v1";
+const EXPORT_COLUMNS_STORAGE_KEY = "mas_admin_export_columns_v2";
 
 function loadInitialExportColumns(): string[] {
   try {
@@ -2425,6 +2427,16 @@ export function AdminDashboardPage({
                                 NIS: {a.nis}
                               </span>
                             </p>
+                            {(a.tempat_lahir || a.tanggal_lahir) && (
+                              <p className="text-xs text-muted-foreground">
+                                Lahir: {[a.tempat_lahir, a.tanggal_lahir].filter(Boolean).join(", ")}
+                              </p>
+                            )}
+                            {(a.kecamatan || a.kota) && (
+                              <p className="text-xs text-muted-foreground">
+                                Asal: {[a.kecamatan, a.kota].filter(Boolean).join(", ")}
+                              </p>
+                            )}
                             <div className="mt-2 flex flex-wrap items-center gap-3">
                               {a.kts_file_id ? (
                                 <>

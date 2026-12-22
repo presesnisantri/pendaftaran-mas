@@ -91,6 +91,8 @@ interface ExistingMemberRow {
   tanggal_lahir: string;
   nama_ayah: string;
   alamat: string;
+  kecamatan: string;
+  kota: string;
   kts_file_id: string;
   kts_drive_url: string;
 }
@@ -156,7 +158,7 @@ export async function applyRegistrationUpdate(
 
   const { results: existingMembers } = await env.DB.prepare(
     `SELECT id, urutan, nama, asrama, nis, peran,
-            tempat_lahir, tanggal_lahir, nama_ayah, alamat,
+            tempat_lahir, tanggal_lahir, nama_ayah, alamat, kecamatan, kota,
             kts_file_id, kts_drive_url
      FROM peserta_anggota
      WHERE pendaftaran_id = ?
@@ -264,6 +266,8 @@ export async function applyRegistrationUpdate(
     tanggal_lahir: string;
     nama_ayah: string;
     alamat: string;
+    kecamatan: string;
+    kota: string;
   }> = [];
 
   for (let i = 0; i < rawAnggota.length; i++) {
@@ -284,6 +288,8 @@ export async function applyRegistrationUpdate(
     let tanggal_lahir = matchedMember.tanggal_lahir || "";
     let nama_ayah = matchedMember.nama_ayah || "";
     let alamat = matchedMember.alamat || "";
+    let kecamatan = matchedMember.kecamatan || "";
+    let kota = matchedMember.kota || "";
     const rawPeran = cleanText(item?.peran, 40);
     let peran = matchedMember.peran || "";
 
@@ -317,8 +323,19 @@ export async function applyRegistrationUpdate(
             `${result.santri.nama} berasal dari Daerah ${result.santri.daerah}, bukan Daerah ${existing.daerah}.`
           );
         }
-        ({ nama, asrama, nis, tempat_lahir, tanggal_lahir, nama_ayah, alamat } = result.santri);
+        ({ nama, asrama, nis, tempat_lahir, tanggal_lahir, nama_ayah, alamat, kecamatan, kota } =
+          result.santri);
       }
+    } else if (nis !== matchedMember.nis) {
+      // Admin mengganti NIS: biodata santri sebelumnya tidak boleh terbawa ke santri baru
+      const result = await lookupSantri(env, nis, daerahList);
+      const biodata = result.ok ? result.santri : null;
+      tempat_lahir = biodata?.tempat_lahir ?? "";
+      tanggal_lahir = biodata?.tanggal_lahir ?? "";
+      nama_ayah = biodata?.nama_ayah ?? "";
+      alamat = biodata?.alamat ?? "";
+      kecamatan = biodata?.kecamatan ?? "";
+      kota = biodata?.kota ?? "";
     }
 
     if (nama.length < 2) {
@@ -356,6 +373,8 @@ export async function applyRegistrationUpdate(
       tanggal_lahir,
       nama_ayah,
       alamat,
+      kecamatan,
+      kota,
     });
   }
 
@@ -519,7 +538,7 @@ export async function applyRegistrationUpdate(
         env.DB.prepare(
           `UPDATE peserta_anggota
            SET nama = ?, asrama = ?, nis = ?, peran = ?,
-               tempat_lahir = ?, tanggal_lahir = ?, nama_ayah = ?, alamat = ?,
+               tempat_lahir = ?, tanggal_lahir = ?, nama_ayah = ?, alamat = ?, kecamatan = ?, kota = ?,
                kts_file_id = ?, kts_drive_url = ?
            WHERE id = ? AND pendaftaran_id = ?
              AND EXISTS (
@@ -535,6 +554,8 @@ export async function applyRegistrationUpdate(
           m.tanggal_lahir,
           m.nama_ayah,
           m.alamat,
+          m.kecamatan,
+          m.kota,
           memberFileUpdates[idx].fileId,
           memberFileUpdates[idx].driveUrl,
           m.existing.id,
@@ -585,7 +606,7 @@ export async function applyRegistrationUpdate(
         env.DB.prepare(
           `UPDATE peserta_anggota
            SET nama = ?, asrama = ?, nis = ?, peran = ?,
-               tempat_lahir = ?, tanggal_lahir = ?, nama_ayah = ?, alamat = ?,
+               tempat_lahir = ?, tanggal_lahir = ?, nama_ayah = ?, alamat = ?, kecamatan = ?, kota = ?,
                kts_file_id = ?, kts_drive_url = ?
            WHERE id = ? AND pendaftaran_id = ?`
         ).bind(
@@ -597,6 +618,8 @@ export async function applyRegistrationUpdate(
           m.tanggal_lahir,
           m.nama_ayah,
           m.alamat,
+          m.kecamatan,
+          m.kota,
           memberFileUpdates[idx].fileId,
           memberFileUpdates[idx].driveUrl,
           m.existing.id,

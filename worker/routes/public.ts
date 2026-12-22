@@ -214,7 +214,9 @@ publicRoutes.get("/santri/lookup", async (c) => {
   if (!result.ok) {
     return c.json({ ok: false, error: result.error }, result.status);
   }
-  return c.json({ ok: true, santri: result.santri });
+  // Endpoint ini terbuka untuk umum: biodata lain (tanggal lahir, alamat, dst.) tidak boleh ikut terkirim
+  const { nis, nama, daerah, asrama } = result.santri;
+  return c.json({ ok: true, santri: { nis, nama, daerah, asrama } });
 });
 
 publicRoutes.post("/register", async (c) => {
@@ -337,6 +339,8 @@ publicRoutes.post("/register", async (c) => {
     tanggal_lahir: string;
     nama_ayah: string;
     alamat: string;
+    kecamatan: string;
+    kota: string;
   }> = [];
   let daerah = "";
 
@@ -365,6 +369,8 @@ publicRoutes.post("/register", async (c) => {
       tanggal_lahir: santri.tanggal_lahir,
       nama_ayah: santri.nama_ayah,
       alamat: santri.alamat,
+      kecamatan: santri.kecamatan,
+      kota: santri.kota,
     });
   }
 
@@ -535,9 +541,9 @@ publicRoutes.post("/register", async (c) => {
       c.env.DB.prepare(
         `INSERT INTO peserta_anggota (
           pendaftaran_id, urutan, nama, asrama, nis, peran,
-          tempat_lahir, tanggal_lahir, nama_ayah, alamat,
+          tempat_lahir, tanggal_lahir, nama_ayah, alamat, kecamatan, kota,
           kts_file_id, kts_drive_url
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         pendaftaranId,
         idx + 1,
@@ -549,6 +555,8 @@ publicRoutes.post("/register", async (c) => {
         member.tanggal_lahir,
         member.nama_ayah,
         member.alamat,
+        member.kecamatan,
+        member.kota,
         ktsResults[idx]?.fileId ?? "",
         ktsResults[idx]?.driveUrl ?? ""
       )

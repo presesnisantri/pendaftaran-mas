@@ -10,6 +10,8 @@ export interface SantriProfile {
   tanggal_lahir: string;
   nama_ayah: string;
   alamat: string;
+  kecamatan: string;
+  kota: string;
 }
 
 export type SantriLookupResult =
@@ -114,6 +116,8 @@ export async function lookupSantri(
   const tanggal_lahir = cleanText(data.tanggal_lahir, 30);
   const nama_ayah = cleanText(data.nama_ayah, 100);
   const alamat = cleanText(data.alamat, 250);
+  const kecamatan = cleanText(data.kecamatan, 80);
+  const kota = cleanText(data.kota, 80);
 
   return {
     ok: true,
@@ -126,6 +130,8 @@ export async function lookupSantri(
       tanggal_lahir,
       nama_ayah,
       alamat,
+      kecamatan,
+      kota,
     },
   };
 }

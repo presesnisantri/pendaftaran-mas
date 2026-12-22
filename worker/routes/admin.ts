@@ -945,6 +945,18 @@ adminRoutes.get("/export", async (c) => {
       value: (r) => sanitizeExcelText(r.alamat ?? ""),
     },
     {
+      key: "kecamatan",
+      header: "Kecamatan",
+      width: 20,
+      value: (r) => sanitizeExcelText(r.kecamatan ?? ""),
+    },
+    {
+      key: "kota",
+      header: "Kota/Kabupaten",
+      width: 22,
+      value: (r) => sanitizeExcelText(r.kota ?? ""),
+    },
+    {
       key: "link_naskah",
       header: "Link Naskah",
       width: 30,
@@ -994,7 +1006,7 @@ adminRoutes.get("/export", async (c) => {
     c.env.DB.prepare(
       `SELECT p.kode_pendaftaran, c.nama AS cabang_nama, c.kategori, p.kategori_pilihan, p.nama_tim,
               a.urutan, a.nama AS anggota_nama, a.peran, a.asrama, a.nis,
-              a.tempat_lahir, a.tanggal_lahir, a.nama_ayah, a.alamat,
+              a.tempat_lahir, a.tanggal_lahir, a.nama_ayah, a.alamat, a.kecamatan, a.kota,
               p.naskah_file_id, p.status, p.catatan_admin, p.created_at
        FROM pendaftaran p
        JOIN cabang_lomba c ON c.id = p.cabang_id
