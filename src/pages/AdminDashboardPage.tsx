@@ -1,5 +1,5 @@
 import * as React from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -116,7 +116,12 @@ interface StatsData {
   per_daerah_cabang?: DaerahCabangCountItem[];
 }
 
-type AdminSection = "beranda" | "peserta" | "cabang" | "pengaturan";
+type AdminSection =
+  | "beranda"
+  | "peserta"
+  | "cabang"
+  | "narahubung"
+  | "pengaturan";
 
 const STATUS_BADGE: Record<string, string> = {
   terdaftar:
@@ -140,9 +145,13 @@ const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = 
     title: "Cabang Lomba",
     subtitle: "Atur cabang lomba serta kewajiban upload naskah.",
   },
+  narahubung: {
+    title: "Narahubung",
+    subtitle: "Kelola tombol WhatsApp melayang, daftar kontak, dan pesan otomatis.",
+  },
   pengaturan: {
     title: "Pengaturan",
-    subtitle: "Konfigurasi judul acara, buka/tutup formulir, dan cetak bukti.",
+    subtitle: "Konfigurasi judul acara, buka/tutup formulir, asrama, dan widget.",
   },
 };
 
@@ -277,7 +286,7 @@ export function AdminDashboardPage({
   const [waContacts, setWaContacts] = React.useState<WaContact[]>([
     { label: "Narahubung", nomor: "", pesan: "" },
   ]);
-  const [waContactsOpen, setWaContactsOpen] = React.useState(false);
+  const [waContactsOpen, setWaContactsOpen] = React.useState(true);
   const [waPesan, setWaPesan] = React.useState(
     "Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya tentang pendaftaran lomba."
   );
@@ -1058,7 +1067,9 @@ export function AdminDashboardPage({
     stats.status_counts.find((s) => s.status === "terverifikasi")?.total ?? 0;
 
   const setMobileSection = React.useCallback<
-    React.Dispatch<React.SetStateAction<"peserta" | "cabang" | "pengaturan">>
+    React.Dispatch<
+      React.SetStateAction<"peserta" | "cabang" | "narahubung" | "pengaturan">
+    >
   >((value) => {
     setActiveSection((prev) => {
       const current = prev === "beranda" ? "peserta" : prev;
@@ -1142,6 +1153,7 @@ export function AdminDashboardPage({
           onNavigate={onNavigate}
         />
       ) : (
+        <MotionConfig reducedMotion="user">
         <SidebarProvider>
       <Sidebar collapsible="icon" variant="inset">
         <SidebarHeader>
@@ -1203,6 +1215,18 @@ export function AdminDashboardPage({
                     <Trophy />
                     <span>Cabang Lomba</span>
                     <SidebarMenuBadge>{cabangList.length}</SidebarMenuBadge>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={activeSection === "narahubung"}
+                    tooltip="Narahubung"
+                    onClick={() => setActiveSection("narahubung")}
+                  >
+                    <MessageCircle />
+                    <span>Narahubung</span>
+                    <SidebarMenuBadge>{waContacts.length}</SidebarMenuBadge>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
 
@@ -1317,12 +1341,16 @@ export function AdminDashboardPage({
             </motion.div>
           )}
 
+          <AnimatePresence mode="wait" initial={false}>
           {/* SECTION 0: BERANDA (Desktop) */}
           {activeSection === "beranda" && (
             <motion.section
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
+              key="beranda"
+              initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: "transform, opacity, filter" }}
               className="space-y-6"
             >
               {/* KPI Cards dengan Animate UI SlidingNumber */}
@@ -1422,9 +1450,12 @@ export function AdminDashboardPage({
           {/* SECTION 1: PESERTA */}
           {activeSection === "peserta" && (
             <motion.section
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
+              key="peserta"
+              initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: "transform, opacity, filter" }}
               className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1645,9 +1676,12 @@ export function AdminDashboardPage({
           {/* SECTION 2: CABANG LOMBA */}
           {activeSection === "cabang" && (
             <motion.section
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
+              key="cabang"
+              initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: "transform, opacity, filter" }}
               className="rounded-xl border bg-card p-5 text-card-foreground shadow-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1773,18 +1807,253 @@ export function AdminDashboardPage({
             </motion.section>
           )}
 
-          {/* SECTION 3: PENGATURAN */}
-          {activeSection === "pengaturan" && (
+          {/* SECTION 3: NARAHUBUNG */}
+          {activeSection === "narahubung" && (
             <motion.section
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
+              key="narahubung"
+              initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: "transform, opacity, filter" }}
               className="w-full"
             >
               <form onSubmit={saveSettings} className="space-y-6">
+                <div className="space-y-5 rounded-xl border bg-card p-6 text-card-foreground shadow-xs">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <label htmlFor="sw_wa" className="text-base font-semibold">
+                        Floating WhatsApp Narahubung
+                      </label>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Tampilkan tombol WhatsApp melayang di halaman pendaftaran publik.
+                      </p>
+                    </div>
+                    <Switch
+                      id="sw_wa"
+                      checked={waAktif}
+                      onCheckedChange={setWaAktif}
+                    />
+                  </div>
+
+                  <div className="space-y-5 border-t pt-5">
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setWaContactsOpen((prev) => !prev)}
+                          aria-expanded={waContactsOpen}
+                          aria-controls="wa-contacts-panel"
+                          className="inline-flex items-center gap-2 rounded-md py-1 pr-2 text-left text-sm font-medium transition-colors hover:text-foreground/80"
+                        >
+                          <ChevronDown
+                            className={`size-4 text-muted-foreground transition-transform duration-200 ${
+                              waContactsOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                          <span>Daftar Nomor Narahubung</span>
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                            {waContacts.length}
+                          </span>
+                        </button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={waContacts.length >= 10}
+                          onClick={() => {
+                            const current = waContactsRef.current;
+                            const next = [
+                              ...current,
+                              { label: `Narahubung ${current.length + 1}`, nomor: "", pesan: "" },
+                            ];
+                            waContactsRef.current = next;
+                            setWaContacts(next);
+                            setWaContactsOpen(true);
+                          }}
+                        >
+                          <Plus className="mr-1 size-3.5" />
+                          Tambah Narahubung
+                        </Button>
+                      </div>
+
+                      <div
+                        id="wa-contacts-panel"
+                        aria-hidden={!waContactsOpen}
+                        inert={!waContactsOpen ? true : undefined}
+                        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                          waContactsOpen
+                            ? "grid-rows-[1fr] opacity-100"
+                            : "grid-rows-[0fr] opacity-0"
+                        }`}
+                      >
+                        <div className="overflow-hidden">
+                          <div className="grid gap-3 pt-1 lg:grid-cols-2">
+                            {waContacts.map((contact, idx) => (
+                              <div
+                                key={idx}
+                                className="space-y-3 rounded-lg border bg-muted/20 p-4"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-medium text-muted-foreground">
+                                    Narahubung #{idx + 1}
+                                  </span>
+                                  {waContacts.length > 1 && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 px-2 text-destructive hover:text-destructive"
+                                      onClick={() => {
+                                        const next = waContactsRef.current.filter((_, i) => i !== idx);
+                                        waContactsRef.current = next;
+                                        setWaContacts(next);
+                                      }}
+                                    >
+                                      <Trash2 className="mr-1 size-3.5" />
+                                      Hapus
+                                    </Button>
+                                  )}
+                                </div>
+
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                  <div>
+                                    <label
+                                      htmlFor={`wa_label_${idx}`}
+                                      className="block text-xs font-medium"
+                                    >
+                                      Label / Nama
+                                    </label>
+                                    <DraftInput
+                                      id={`wa_label_${idx}`}
+                                      type="text"
+                                      maxLength={40}
+                                      placeholder="Misal: Admin Putra"
+                                      value={contact.label}
+                                      onDraftChange={(val) =>
+                                        handleWaContactDraftChange(idx, "label", val)
+                                      }
+                                      onCommit={(val) =>
+                                        setWaContacts((prev) =>
+                                          prev.map((item, i) =>
+                                            i === idx ? { ...item, label: val } : item
+                                          )
+                                        )
+                                      }
+                                      className="mt-1"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label
+                                      htmlFor={`wa_nomor_${idx}`}
+                                      className="block text-xs font-medium"
+                                    >
+                                      Nomor WhatsApp
+                                    </label>
+                                    <DraftInput
+                                      id={`wa_nomor_${idx}`}
+                                      type="tel"
+                                      inputMode="numeric"
+                                      placeholder="Contoh: 081234567890"
+                                      value={contact.nomor}
+                                      onDraftChange={(val) =>
+                                        handleWaContactDraftChange(idx, "nomor", val)
+                                      }
+                                      onCommit={(val) =>
+                                        setWaContacts((prev) =>
+                                          prev.map((item, i) =>
+                                            i === idx ? { ...item, nomor: val } : item
+                                          )
+                                        )
+                                      }
+                                      className="mt-1 tabular-nums"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label
+                                    htmlFor={`wa_pesan_${idx}`}
+                                    className="block text-xs font-medium"
+                                  >
+                                    Pesan Khusus (Opsional)
+                                  </label>
+                                  <DraftInput
+                                    id={`wa_pesan_${idx}`}
+                                    type="text"
+                                    maxLength={300}
+                                    placeholder="Kosongkan untuk memakai pesan default di bawah"
+                                    value={contact.pesan || ""}
+                                    onDraftChange={(val) =>
+                                      handleWaContactDraftChange(idx, "pesan", val)
+                                    }
+                                    onCommit={(val) =>
+                                      setWaContacts((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx ? { ...item, pesan: val } : item
+                                        )
+                                      )
+                                    }
+                                    className="mt-1"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Format 08... otomatis diubah ke wa.me. Jika lebih dari 1 nomor, peserta memilih saat klik tombol WA.
+                      </p>
+                    </div>
+
+                    <div className="border-t pt-4">
+                      <label htmlFor="wa_pesan" className="block text-sm font-medium">
+                        Pesan Otomatis Default (Opsional)
+                      </label>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Dipakai jika kolom pesan khusus pada narahubung dikosongkan.
+                      </p>
+                      <DraftTextarea
+                        id="wa_pesan"
+                        rows={3}
+                        maxLength={300}
+                        placeholder="Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya..."
+                        value={waPesan}
+                        onDraftChange={handleWaPesanDraftChange}
+                        onCommit={setWaPesan}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end border-t pt-4">
+                  <RippleButton type="submit" disabled={savingSettings} className="w-full sm:w-auto">
+                    {savingSettings ? "Menyimpan..." : "Simpan Narahubung"}
+                    <RippleButtonRipples />
+                  </RippleButton>
+                </div>
+              </form>
+            </motion.section>
+          )}
+
+          {/* SECTION 4: PENGATURAN */}
+          {activeSection === "pengaturan" && (
+            <motion.section
+              key="pengaturan"
+              initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: "transform, opacity, filter" }}
+              className="w-full"
+            >
+              <form onSubmit={saveSettings} className="space-y-6">
+                {/* Baris 1: Pengaturan Sistem & Daftar Asrama */}
                 <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-                  {/* Kolom Kiri: Pengaturan Umum */}
-                  <div className="space-y-5 rounded-xl border bg-card p-6 text-card-foreground shadow-xs lg:col-span-5">
+                  {/* Kolom Kiri: Pengaturan Sistem */}
+                  <div className="space-y-5 rounded-xl border bg-card p-6 text-card-foreground shadow-xs lg:col-span-7">
                     <div>
                       <h2 className="text-base font-semibold">Pengaturan Sistem</h2>
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1807,319 +2076,120 @@ export function AdminDashboardPage({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-                      <div>
-                        <label htmlFor="sw_open" className="text-sm font-medium">
-                          Buka Pendaftaran Publik
-                        </label>
-                        <p className="text-xs text-muted-foreground">
-                          Jika dimatikan, form pendaftaran publik akan ditutup sementara.
-                        </p>
-                      </div>
-                      <Switch
-                        id="sw_open"
-                        checked={pendaftaranDibuka}
-                        onCheckedChange={setPendaftaranDibuka}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-                      <div>
-                        <label htmlFor="sw_cetak" className="text-sm font-medium">
-                          Aktifkan Cetak Bukti Pendaftaran (PDF)
-                        </label>
-                        <p className="text-xs text-muted-foreground">
-                          Peserta bisa mencetak kartu bukti pendaftaran setelah submit.
-                        </p>
-                      </div>
-                      <Switch
-                        id="sw_cetak"
-                        checked={cetakKartuAktif}
-                        onCheckedChange={setCetakKartuAktif}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-                      <div>
-                        <label htmlFor="sw_wajib_kts" className="text-sm font-medium">
-                          Wajib Upload Foto KTS
-                        </label>
-                        <p className="text-xs text-muted-foreground">
-                          Jika aktif, peserta wajib mengunggah foto KTS sebagai bukti santri aktif. Nonaktifkan jika cukup dengan scan QR KTS / input NIS.
-                        </p>
-                      </div>
-                      <Switch
-                        id="sw_wajib_kts"
-                        checked={wajibUploadKts}
-                        onCheckedChange={setWajibUploadKts}
-                      />
-                    </div>
-
-                    <div className="space-y-3 rounded-lg border p-4">
-                      <div>
-                        <h3 className="text-sm font-medium">Daftar Asrama</h3>
-                        <p className="text-xs text-muted-foreground">
-                          Semua asrama diperlakukan sama pada form pendaftaran dan ekspor Excel.
-                        </p>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                        <div>
+                          <label htmlFor="sw_open" className="text-sm font-medium">
+                            Buka Pendaftaran Publik
+                          </label>
+                          <p className="text-xs text-muted-foreground">
+                            Jika dimatikan, form pendaftaran publik akan ditutup sementara.
+                          </p>
+                        </div>
+                        <Switch
+                          id="sw_open"
+                          checked={pendaftaranDibuka}
+                          onCheckedChange={setPendaftaranDibuka}
+                        />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {daerahList.map((item, idx) => (
-                          <div key={idx} className="flex items-center gap-1.5">
-                            <DraftInput
-                              type="text"
-                              maxLength={20}
-                              value={item}
-                              aria-label={`Kode asrama ke-${idx + 1}`}
-                              placeholder="Misal: A, B, LPBA"
-                              transform={(v) => v.toUpperCase()}
-                              onDraftChange={(val) => handleDaerahDraftChange(idx, val)}
-                              onCommit={(val) =>
-                                setDaerahList((prev) =>
-                                  prev.map((d, i) => (i === idx ? val : d))
-                                )
-                              }
-                              className="h-9 min-w-0 flex-1 font-medium uppercase"
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={daerahList.length <= 1}
-                              aria-label={`Hapus asrama ${item || idx + 1}`}
-                              className="h-9 shrink-0 px-2 text-destructive hover:text-destructive"
-                              onClick={() => {
-                                const next = daerahListRef.current.filter((_, i) => i !== idx);
-                                daerahListRef.current = next;
-                                setDaerahList(next);
-                              }}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </div>
-                        ))}
+                      <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                        <div>
+                          <label htmlFor="sw_cetak" className="text-sm font-medium">
+                            Aktifkan Cetak Bukti Pendaftaran (PDF)
+                          </label>
+                          <p className="text-xs text-muted-foreground">
+                            Peserta bisa mencetak kartu bukti pendaftaran setelah submit.
+                          </p>
+                        </div>
+                        <Switch
+                          id="sw_cetak"
+                          checked={cetakKartuAktif}
+                          onCheckedChange={setCetakKartuAktif}
+                        />
                       </div>
 
-                      <div className="flex items-center gap-2 border-t pt-3">
-                        <AddDaerahRow
-                          disabled={daerahList.length >= 40}
-                          inputClassName="h-9 flex-1 uppercase"
-                          onAdd={handleAddDaerah}
+                      <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                        <div>
+                          <label htmlFor="sw_wajib_kts" className="text-sm font-medium">
+                            Wajib Upload Foto KTS
+                          </label>
+                          <p className="text-xs text-muted-foreground">
+                            Jika aktif, peserta wajib mengunggah foto KTS sebagai bukti santri aktif. Nonaktifkan jika cukup dengan scan QR KTS / input NIS.
+                          </p>
+                        </div>
+                        <Switch
+                          id="sw_wajib_kts"
+                          checked={wajibUploadKts}
+                          onCheckedChange={setWajibUploadKts}
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* Kolom Kanan: Floating WhatsApp Narahubung */}
-                  <div className="space-y-4 rounded-xl border bg-card p-6 text-card-foreground shadow-xs lg:col-span-7">
-                    <div className="flex items-center justify-between gap-4">
+                  {/* Kolom Kanan: Daftar Asrama */}
+                  <div className="space-y-4 rounded-xl border bg-card p-6 text-card-foreground shadow-xs lg:col-span-5">
+                    <div className="flex items-start justify-between gap-3">
                       <div>
-                        <label htmlFor="sw_wa" className="text-base font-semibold">
-                          Floating WhatsApp Narahubung
-                        </label>
+                        <h2 className="text-base font-semibold">Daftar Asrama</h2>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          Tampilkan tombol WhatsApp melayang di halaman pendaftaran publik.
+                          Semua asrama diperlakukan sama pada form pendaftaran dan ekspor Excel.
                         </p>
                       </div>
-                      <Switch
-                        id="sw_wa"
-                        checked={waAktif}
-                        onCheckedChange={setWaAktif}
-                      />
+                      <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                        {daerahList.length} asrama
+                      </span>
                     </div>
 
-                    <div className="space-y-4 border-t pt-4">
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setWaContactsOpen((prev) => !prev)}
-                            aria-expanded={waContactsOpen}
-                            aria-controls="wa-contacts-panel"
-                            className="inline-flex items-center gap-2 rounded-md py-1 pr-2 text-left text-sm font-medium transition-colors hover:text-foreground/80"
-                          >
-                            <ChevronDown
-                              className={`size-4 text-muted-foreground transition-transform duration-200 ${
-                                waContactsOpen ? "rotate-180" : ""
-                              }`}
-                            />
-                            <span>Daftar Nomor Narahubung</span>
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                              {waContacts.length}
-                            </span>
-                          </button>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {daerahList.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <DraftInput
+                            type="text"
+                            maxLength={20}
+                            value={item}
+                            aria-label={`Kode asrama ke-${idx + 1}`}
+                            placeholder="Misal: A, B, LPBA"
+                            transform={(v) => v.toUpperCase()}
+                            onDraftChange={(val) => handleDaerahDraftChange(idx, val)}
+                            onCommit={(val) =>
+                              setDaerahList((prev) =>
+                                prev.map((d, i) => (i === idx ? val : d))
+                              )
+                            }
+                            className="h-9 min-w-0 flex-1 font-medium uppercase"
+                          />
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
-                            disabled={waContacts.length >= 10}
+                            disabled={daerahList.length <= 1}
+                            aria-label={`Hapus asrama ${item || idx + 1}`}
+                            className="h-9 shrink-0 px-2 text-destructive hover:text-destructive"
                             onClick={() => {
-                              const current = waContactsRef.current;
-                              const next = [
-                                ...current,
-                                { label: `Narahubung ${current.length + 1}`, nomor: "", pesan: "" },
-                              ];
-                              waContactsRef.current = next;
-                              setWaContacts(next);
-                              setWaContactsOpen(true);
+                              const next = daerahListRef.current.filter((_, i) => i !== idx);
+                              daerahListRef.current = next;
+                              setDaerahList(next);
                             }}
                           >
-                            <Plus className="mr-1 size-3.5" />
-                            Tambah Narahubung
+                            <Trash2 className="size-4" />
                           </Button>
                         </div>
+                      ))}
+                    </div>
 
-                        <div
-                          id="wa-contacts-panel"
-                          aria-hidden={!waContactsOpen}
-                          inert={!waContactsOpen ? true : undefined}
-                          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
-                            waContactsOpen
-                              ? "grid-rows-[1fr] opacity-100"
-                              : "grid-rows-[0fr] opacity-0"
-                          }`}
-                        >
-                          <div className="overflow-hidden">
-                            <div className="space-y-3 pt-1">
-                              {waContacts.map((contact, idx) => (
-                            <div
-                              key={idx}
-                              className="space-y-3 rounded-lg border bg-muted/20 p-3.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-muted-foreground">
-                                  Narahubung #{idx + 1}
-                                </span>
-                                {waContacts.length > 1 && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-7 px-2 text-destructive hover:text-destructive"
-                                    onClick={() => {
-                                      const next = waContactsRef.current.filter((_, i) => i !== idx);
-                                      waContactsRef.current = next;
-                                      setWaContacts(next);
-                                    }}
-                                  >
-                                    <Trash2 className="mr-1 size-3.5" />
-                                    Hapus
-                                  </Button>
-                                )}
-                              </div>
-
-                              <div className="grid gap-3 sm:grid-cols-2">
-                                <div>
-                                  <label
-                                    htmlFor={`wa_label_${idx}`}
-                                    className="block text-xs font-medium"
-                                  >
-                                    Label / Nama
-                                  </label>
-                                  <DraftInput
-                                    id={`wa_label_${idx}`}
-                                    type="text"
-                                    maxLength={40}
-                                    placeholder="Misal: Admin Putra"
-                                    value={contact.label}
-                                    onDraftChange={(val) =>
-                                      handleWaContactDraftChange(idx, "label", val)
-                                    }
-                                    onCommit={(val) =>
-                                      setWaContacts((prev) =>
-                                        prev.map((item, i) =>
-                                          i === idx ? { ...item, label: val } : item
-                                        )
-                                      )
-                                    }
-                                    className="mt-1"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label
-                                    htmlFor={`wa_nomor_${idx}`}
-                                    className="block text-xs font-medium"
-                                  >
-                                    Nomor WhatsApp
-                                  </label>
-                                  <DraftInput
-                                    id={`wa_nomor_${idx}`}
-                                    type="tel"
-                                    inputMode="numeric"
-                                    placeholder="Contoh: 081234567890"
-                                    value={contact.nomor}
-                                    onDraftChange={(val) =>
-                                      handleWaContactDraftChange(idx, "nomor", val)
-                                    }
-                                    onCommit={(val) =>
-                                      setWaContacts((prev) =>
-                                        prev.map((item, i) =>
-                                          i === idx ? { ...item, nomor: val } : item
-                                        )
-                                      )
-                                    }
-                                    className="mt-1"
-                                  />
-                                </div>
-                              </div>
-
-                              <div>
-                                <label
-                                  htmlFor={`wa_pesan_${idx}`}
-                                  className="block text-xs font-medium"
-                                >
-                                  Pesan Khusus (Opsional)
-                                </label>
-                                <DraftInput
-                                  id={`wa_pesan_${idx}`}
-                                  type="text"
-                                  maxLength={300}
-                                  placeholder="Kosongkan untuk memakai pesan default di bawah"
-                                  value={contact.pesan || ""}
-                                  onDraftChange={(val) =>
-                                    handleWaContactDraftChange(idx, "pesan", val)
-                                  }
-                                  onCommit={(val) =>
-                                    setWaContacts((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, pesan: val } : item
-                                      )
-                                    )
-                                  }
-                                  className="mt-1"
-                                />
-                              </div>
-                            </div>
-                          ))}
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Format 08... otomatis diubah ke wa.me. Jika lebih dari 1 nomor, peserta memilih saat klik tombol WA.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label htmlFor="wa_pesan" className="block text-sm font-medium">
-                          Pesan Otomatis Default (Opsional)
-                        </label>
-                        <DraftTextarea
-                          id="wa_pesan"
-                          rows={3}
-                          maxLength={300}
-                          placeholder="Assalamu'alaikum panitia MAS Ke XIII, saya ingin bertanya..."
-                          value={waPesan}
-                          onDraftChange={handleWaPesanDraftChange}
-                          onCommit={setWaPesan}
-                        />
-                      </div>
+                    <div className="flex items-center gap-2 border-t pt-4">
+                      <AddDaerahRow
+                        disabled={daerahList.length >= 40}
+                        inputClassName="h-9 flex-1 uppercase"
+                        onAdd={handleAddDaerah}
+                      />
                     </div>
                   </div>
                 </div>
 
-                {/* Widget Beranda (Pengumuman & Hitung Mundur) */}
-                <div className="grid gap-6 lg:grid-cols-2">
+                {/* Baris 2: Widget Beranda (Pengumuman & Hitung Mundur) */}
+                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
                   <div className="space-y-4 rounded-xl border bg-card p-6 text-card-foreground shadow-xs">
                     <div className="flex items-center justify-between gap-4">
                       <div>
@@ -2167,7 +2237,7 @@ export function AdminDashboardPage({
                     </div>
                     <div>
                       <label htmlFor="widget_countdown_target" className="block text-sm font-medium">
-                        Tanggal & Jam Batas Penutupan
+                        Tanggal &amp; Jam Batas Penutupan
                       </label>
                       <Input
                         id="widget_countdown_target"
@@ -2189,9 +2259,11 @@ export function AdminDashboardPage({
               </form>
             </motion.section>
           )}
+          </AnimatePresence>
         </main>
       </SidebarInset>
         </SidebarProvider>
+        </MotionConfig>
       )}
 
       {/* DIALOG DETAIL & MEDIA PESERTA */}
@@ -2449,17 +2521,17 @@ export function AdminDashboardPage({
                                 <label className="block text-xs font-semibold sm:text-sm">
                                   Kategori Lomba
                                 </label>
-                                <select
+                                <AnimateSelect
+                                  ariaLabel="Kategori Lomba"
                                   value={editDataKategori}
-                                  onChange={(e) => setEditDataKategori(e.target.value)}
-                                  className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                                >
-                                  {kategoriOpsi.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                      {opt}
-                                    </option>
-                                  ))}
-                                </select>
+                                  onValueChange={setEditDataKategori}
+                                  options={kategoriOpsi.map((opt) => ({
+                                    value: opt,
+                                    label: opt,
+                                  }))}
+                                  placeholder="Pilih kategori..."
+                                  className="mt-1.5 h-10 w-full"
+                                />
                               </div>
                             )}
                             {detailReg.kategori === "tim" &&
@@ -2555,25 +2627,25 @@ export function AdminDashboardPage({
                                       <label className="block text-xs font-medium text-muted-foreground">
                                         Peran / Kategori Anggota
                                       </label>
-                                      <select
+                                      <AnimateSelect
+                                        ariaLabel="Peran / Kategori Anggota"
                                         value={m.peran}
-                                        onChange={(e) =>
+                                        onValueChange={(val) =>
                                           setEditDataMembers((prev) =>
                                             prev.map((row) =>
                                               row.id === m.id
-                                                ? { ...row, peran: e.target.value }
+                                                ? { ...row, peran: val }
                                                 : row
                                             )
                                           )
                                         }
-                                        className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                                      >
-                                        {peranOpsi.map((p) => (
-                                          <option key={p} value={p}>
-                                            {p}
-                                          </option>
-                                        ))}
-                                      </select>
+                                        options={peranOpsi.map((p) => ({
+                                          value: p,
+                                          label: p,
+                                        }))}
+                                        placeholder="Pilih peran..."
+                                        className="mt-1.5 h-10 w-full"
+                                      />
                                     </div>
                                   )}
                                 </div>
@@ -2837,16 +2909,18 @@ export function AdminDashboardPage({
                         >
                           Masa Berlaku
                         </label>
-                        <select
+                        <AnimateSelect
                           id="rev_hours"
-                          value={revExpiresHours}
-                          onChange={(e) => setRevExpiresHours(Number(e.target.value))}
-                          className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
-                        >
-                          <option value={12}>12 Jam</option>
-                          <option value={24}>24 Jam</option>
-                          <option value={72}>72 Jam</option>
-                        </select>
+                          ariaLabel="Masa Berlaku Link Revisi"
+                          value={String(revExpiresHours)}
+                          onValueChange={(val) => setRevExpiresHours(Number(val))}
+                          options={[
+                            { value: "12", label: "12 Jam" },
+                            { value: "24", label: "24 Jam" },
+                            { value: "72", label: "72 Jam" },
+                          ]}
+                          className="mt-1 h-9 w-full"
+                        />
                       </div>
                     </div>
 

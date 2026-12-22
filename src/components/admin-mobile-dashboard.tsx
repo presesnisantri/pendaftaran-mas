@@ -13,6 +13,7 @@ import {
   Layers,
   LogOut,
   Menu,
+  MessageCircle,
   Moon,
   Pencil,
   Plus,
@@ -67,9 +68,9 @@ const STATUS_BADGE: Record<string, string> = {
 
 export interface AdminMobileDashboardProps {
   admin: { username: string; nama: string };
-  activeSection: "peserta" | "cabang" | "pengaturan";
+  activeSection: "peserta" | "cabang" | "narahubung" | "pengaturan";
   setActiveSection: React.Dispatch<
-    React.SetStateAction<"peserta" | "cabang" | "pengaturan">
+    React.SetStateAction<"peserta" | "cabang" | "narahubung" | "pengaturan">
   >;
   stats: {
     total_pendaftaran: number;
@@ -252,7 +253,7 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
   const selectedAsrama = filterDaerah || "ALL";
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [daerahListOpen, setDaerahListOpen] = React.useState(false);
-  const [waContactsOpen, setWaContactsOpen] = React.useState(false);
+  const [waContactsOpen, setWaContactsOpen] = React.useState(true);
 
   // Per-asrama counts: prefer accurate server aggregation, fall back to client snapshot
   const asramaCounts = React.useMemo(() => {
@@ -699,32 +700,49 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
               <>
                 <header className="flex flex-col gap-3 pt-1 pb-4">
                   <h1 className="text-xl font-bold tracking-tight">
-                    Cabang &amp; Pengaturan
+                    {activeSection === "cabang"
+                      ? "Cabang Lomba"
+                      : activeSection === "narahubung"
+                      ? "Narahubung"
+                      : "Pengaturan"}
                   </h1>
                   <div
                     role="tablist"
                     aria-label="Bagian Manajemen"
-                    className="grid grid-cols-2 rounded-lg border bg-muted p-1"
+                    className="grid grid-cols-3 rounded-lg border bg-muted p-1"
                   >
                     <button
                       type="button"
                       role="tab"
                       aria-selected={activeSection === "cabang"}
                       onClick={() => setActiveSection("cabang")}
-                      className={`min-h-[40px] rounded-md px-3 text-xs font-semibold transition-all ${
+                      className={`min-h-[40px] rounded-md px-2 text-xs font-semibold transition-all ${
                         activeSection === "cabang"
                           ? "bg-card text-card-foreground shadow-xs"
                           : "text-muted-foreground"
                       }`}
                     >
-                      Cabang Lomba
+                      Cabang
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSection === "narahubung"}
+                      onClick={() => setActiveSection("narahubung")}
+                      className={`min-h-[40px] rounded-md px-2 text-xs font-semibold transition-all ${
+                        activeSection === "narahubung"
+                          ? "bg-card text-card-foreground shadow-xs"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      Narahubung
                     </button>
                     <button
                       type="button"
                       role="tab"
                       aria-selected={activeSection === "pengaturan"}
                       onClick={() => setActiveSection("pengaturan")}
-                      className={`min-h-[40px] rounded-md px-3 text-xs font-semibold transition-all ${
+                      className={`min-h-[40px] rounded-md px-2 text-xs font-semibold transition-all ${
                         activeSection === "pengaturan"
                           ? "bg-card text-card-foreground shadow-xs"
                           : "text-muted-foreground"
@@ -871,170 +889,19 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                         ))
                       )}
                     </section>
-                  ) : (
+                  ) : activeSection === "narahubung" ? (
                     <form onSubmit={saveSettings} className="flex flex-col gap-4">
-                      {/* Pengaturan Sistem Card */}
-                      <article className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs">
-                        <h2 className="text-base font-semibold">Pengaturan Sistem</h2>
-
-                        <div>
-                          <label
-                            htmlFor="m_judul_acara"
-                            className="block text-xs font-medium"
-                          >
-                            Judul Acara
-                          </label>
-                          <DraftInput
-                            id="m_judul_acara"
-                            type="text"
-                            required
-                            value={judulAcara}
-                            onDraftChange={onJudulDraftChange}
-                            onCommit={setJudulAcara}
-                            className="mt-1.5 min-h-[44px]"
-                          />
-                        </div>
-
-                        <div className="flex min-h-[44px] items-center justify-between gap-4">
-                          <label htmlFor="m_sw_open" className="text-sm font-medium">
-                            Buka Pendaftaran Publik
-                          </label>
-                          <Switch
-                            id="m_sw_open"
-                            checked={pendaftaranDibuka}
-                            onCheckedChange={setPendaftaranDibuka}
-                          />
-                        </div>
-
-                        <div className="flex min-h-[44px] items-center justify-between gap-4">
-                          <label htmlFor="m_sw_cetak" className="text-sm font-medium">
-                            Cetak Bukti PDF
-                          </label>
-                          <Switch
-                            id="m_sw_cetak"
-                            checked={cetakKartuAktif}
-                            onCheckedChange={setCetakKartuAktif}
-                          />
-                        </div>
-
-                        <div className="flex min-h-[44px] items-center justify-between gap-4">
-                          <div>
-                            <label htmlFor="m_sw_wajib_kts" className="text-sm font-medium">
-                              Wajib Upload Foto KTS
-                            </label>
-                            <p className="text-[11px] text-muted-foreground">
-                              Bukti foto santri aktif di form daftar.
-                            </p>
-                          </div>
-                          <Switch
-                            id="m_sw_wajib_kts"
-                            checked={wajibUploadKts}
-                            onCheckedChange={setWajibUploadKts}
-                          />
-                        </div>
-
-                        <div className="border-t pt-3">
-                          <button
-                            type="button"
-                            onClick={() => setDaerahListOpen((prev) => !prev)}
-                            aria-expanded={daerahListOpen}
-                            aria-controls="m-daerah-list-panel"
-                            className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-md text-left"
-                          >
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-sm font-semibold">Daftar Asrama</h3>
-                              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                                {daerahList.length} asrama
-                              </span>
-                            </div>
-                            <ChevronDown
-                              className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
-                                daerahListOpen ? "rotate-180" : ""
-                              }`}
-                            />
-                          </button>
-
-                          <div
-                            id="m-daerah-list-panel"
-                            aria-hidden={!daerahListOpen}
-                            inert={!daerahListOpen ? true : undefined}
-                            className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
-                              daerahListOpen
-                                ? "grid-rows-[1fr] opacity-100"
-                                : "grid-rows-[0fr] opacity-0"
-                            }`}
-                          >
-                            <div className="overflow-hidden">
-                              <div className="space-y-3 pt-2">
-                                <div className="grid grid-cols-1 gap-2">
-                                  {daerahList.map((item, idx) => (
-                                    <div key={idx} className="flex items-center gap-1.5">
-                                      <DraftInput
-                                        type="text"
-                                        maxLength={20}
-                                        value={item}
-                                        aria-label={`Kode asrama ke-${idx + 1}`}
-                                        transform={(v) => v.toUpperCase()}
-                                        onDraftChange={(val) => onDaerahDraftChange?.(idx, val)}
-                                        onCommit={(val) =>
-                                          setDaerahList((prev) =>
-                                            prev.map((d, i) => (i === idx ? val : d))
-                                          )
-                                        }
-                                        className="min-h-[44px] flex-1 font-medium uppercase"
-                                      />
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        disabled={daerahList.length <= 1}
-                                        aria-label={`Hapus asrama ${item || idx + 1}`}
-                                        className="size-[44px] shrink-0 text-destructive hover:text-destructive"
-                                        onClick={() =>
-                                          setDaerahList((prev) =>
-                                            prev.filter((_, i) => i !== idx)
-                                          )
-                                        }
-                                      >
-                                        <Trash2 className="size-4" />
-                                      </Button>
-                                    </div>
-                                  ))}
-                                </div>
-
-                                <div className="flex items-center gap-2 pt-1">
-                                  <AddDaerahRow
-                                    disabled={daerahList.length >= 40}
-                                    placeholder="Tambah asrama (misal: H)"
-                                    inputClassName="min-h-[44px] flex-1 uppercase"
-                                    buttonClassName="min-h-[44px] shrink-0"
-                                    buttonSize="default"
-                                    iconClassName="mr-1 size-4"
-                                    onAdd={(code) => {
-                                      if (onAddDaerah) return onAddDaerah(code);
-                                      if (
-                                        daerahList.some((d) => d.trim().toUpperCase() === code)
-                                      ) {
-                                        notify(`Asrama "${code}" sudah ada.`);
-                                        return false;
-                                      }
-                                      setDaerahList((prev) => [...prev, code]);
-                                      return true;
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </article>
-
                       {/* Floating WhatsApp Narahubung Card */}
                       <article className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs">
                         <div className="flex items-center justify-between gap-3">
-                          <label htmlFor="m_sw_wa" className="text-base font-semibold">
-                            Floating WhatsApp Narahubung
-                          </label>
+                          <div>
+                            <label htmlFor="m_sw_wa" className="text-base font-semibold">
+                              Floating WhatsApp Narahubung
+                            </label>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Tombol WhatsApp melayang di form publik.
+                            </p>
+                          </div>
                           <Switch
                             id="m_sw_wa"
                             checked={waAktif}
@@ -1078,141 +945,141 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                             <div className="overflow-hidden">
                               <div className="space-y-3 pt-2">
                                 {waContacts.map((contact, idx) => (
-                            <div
-                              key={idx}
-                              className="space-y-3 rounded-lg border bg-muted/30 p-3"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-muted-foreground">
-                                  Narahubung #{idx + 1}
-                                </span>
-                                {waContacts.length > 1 && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-8 px-2 text-destructive hover:text-destructive"
-                                    onClick={() =>
-                                      setWaContacts((prev) =>
-                                        prev.filter((_, i) => i !== idx)
-                                      )
-                                    }
+                                  <div
+                                    key={idx}
+                                    className="space-y-3 rounded-lg border bg-muted/30 p-3"
                                   >
-                                    <Trash2 className="mr-1 size-3.5" />
-                                    Hapus
-                                  </Button>
-                                )}
-                              </div>
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-xs font-medium text-muted-foreground">
+                                        Narahubung #{idx + 1}
+                                      </span>
+                                      {waContacts.length > 1 && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="h-8 px-2 text-destructive hover:text-destructive"
+                                          onClick={() =>
+                                            setWaContacts((prev) =>
+                                              prev.filter((_, i) => i !== idx)
+                                            )
+                                          }
+                                        >
+                                          <Trash2 className="mr-1 size-3.5" />
+                                          Hapus
+                                        </Button>
+                                      )}
+                                    </div>
 
-                              <div>
-                                <label
-                                  htmlFor={`m_wa_label_${idx}`}
-                                  className="block text-xs font-medium text-muted-foreground"
+                                    <div>
+                                      <label
+                                        htmlFor={`m_wa_label_${idx}`}
+                                        className="block text-xs font-medium text-muted-foreground"
+                                      >
+                                        Label Narahubung
+                                      </label>
+                                      <DraftInput
+                                        id={`m_wa_label_${idx}`}
+                                        type="text"
+                                        maxLength={40}
+                                        placeholder="Misal: Admin Putra"
+                                        value={contact.label}
+                                        onDraftChange={(val) =>
+                                          onWaContactDraftChange?.(idx, "label", val)
+                                        }
+                                        onCommit={(val) =>
+                                          setWaContacts((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx ? { ...item, label: val } : item
+                                            )
+                                          )
+                                        }
+                                        className="mt-1 min-h-[44px]"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label
+                                        htmlFor={`m_wa_nomor_${idx}`}
+                                        className="block text-xs font-medium text-muted-foreground"
+                                      >
+                                        Nomor WhatsApp
+                                      </label>
+                                      <DraftInput
+                                        id={`m_wa_nomor_${idx}`}
+                                        type="tel"
+                                        inputMode="numeric"
+                                        placeholder="Contoh: 081234567890"
+                                        value={contact.nomor}
+                                        onDraftChange={(val) =>
+                                          onWaContactDraftChange?.(idx, "nomor", val)
+                                        }
+                                        onCommit={(val) =>
+                                          setWaContacts((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx ? { ...item, nomor: val } : item
+                                            )
+                                          )
+                                        }
+                                        className="mt-1 min-h-[44px] tabular-nums"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label
+                                        htmlFor={`m_wa_pesan_${idx}`}
+                                        className="block text-xs font-medium text-muted-foreground"
+                                      >
+                                        Pesan Khusus (Opsional)
+                                      </label>
+                                      <DraftInput
+                                        id={`m_wa_pesan_${idx}`}
+                                        type="text"
+                                        maxLength={300}
+                                        placeholder="Kosongkan untuk pesan default"
+                                        value={contact.pesan || ""}
+                                        onDraftChange={(val) =>
+                                          onWaContactDraftChange?.(idx, "pesan", val)
+                                        }
+                                        onCommit={(val) =>
+                                          setWaContacts((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx ? { ...item, pesan: val } : item
+                                            )
+                                          )
+                                        }
+                                        className="mt-1 min-h-[44px]"
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  disabled={waContacts.length >= 10}
+                                  className="min-h-[44px] w-full"
+                                  onClick={() => {
+                                    setWaContacts((prev) => [
+                                      ...prev,
+                                      {
+                                        label: `Narahubung ${prev.length + 1}`,
+                                        nomor: "",
+                                        pesan: "",
+                                      },
+                                    ]);
+                                    setWaContactsOpen(true);
+                                  }}
                                 >
-                                  Label Narahubung
-                                </label>
-                                <DraftInput
-                                  id={`m_wa_label_${idx}`}
-                                  type="text"
-                                  maxLength={40}
-                                  placeholder="Misal: Admin Putra"
-                                  value={contact.label}
-                                  onDraftChange={(val) =>
-                                    onWaContactDraftChange?.(idx, "label", val)
-                                  }
-                                  onCommit={(val) =>
-                                    setWaContacts((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, label: val } : item
-                                      )
-                                    )
-                                  }
-                                  className="mt-1 min-h-[44px]"
-                                />
-                              </div>
-
-                              <div>
-                                <label
-                                  htmlFor={`m_wa_nomor_${idx}`}
-                                  className="block text-xs font-medium text-muted-foreground"
-                                >
-                                  Nomor WhatsApp
-                                </label>
-                                <DraftInput
-                                  id={`m_wa_nomor_${idx}`}
-                                  type="tel"
-                                  inputMode="numeric"
-                                  placeholder="Contoh: 081234567890"
-                                  value={contact.nomor}
-                                  onDraftChange={(val) =>
-                                    onWaContactDraftChange?.(idx, "nomor", val)
-                                  }
-                                  onCommit={(val) =>
-                                    setWaContacts((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, nomor: val } : item
-                                      )
-                                    )
-                                  }
-                                  className="mt-1 min-h-[44px] tabular-nums"
-                                />
-                              </div>
-
-                              <div>
-                                <label
-                                  htmlFor={`m_wa_pesan_${idx}`}
-                                  className="block text-xs font-medium text-muted-foreground"
-                                >
-                                  Pesan Khusus (Opsional)
-                                </label>
-                                <DraftInput
-                                  id={`m_wa_pesan_${idx}`}
-                                  type="text"
-                                  maxLength={300}
-                                  placeholder="Kosongkan untuk pesan default"
-                                  value={contact.pesan || ""}
-                                  onDraftChange={(val) =>
-                                    onWaContactDraftChange?.(idx, "pesan", val)
-                                  }
-                                  onCommit={(val) =>
-                                    setWaContacts((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, pesan: val } : item
-                                      )
-                                    )
-                                  }
-                                  className="mt-1 min-h-[44px]"
-                                />
-                              </div>
-                            </div>
-                          ))}
-
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={waContacts.length >= 10}
-                            className="min-h-[44px] w-full"
-                            onClick={() => {
-                              setWaContacts((prev) => [
-                                ...prev,
-                                {
-                                  label: `Narahubung ${prev.length + 1}`,
-                                  nomor: "",
-                                  pesan: "",
-                                },
-                              ]);
-                              setWaContactsOpen(true);
-                            }}
-                          >
-                            <Plus className="mr-1.5 size-4" />
-                            Tambah Narahubung
-                          </Button>
+                                  <Plus className="mr-1.5 size-4" />
+                                  Tambah Narahubung
+                                </Button>
                               </div>
                             </div>
                           </div>
                         </div>
 
-                        <div>
+                        <div className="border-t pt-3">
                           <label
                             htmlFor="m_wa_pesan_default"
                             className="block text-xs font-medium text-muted-foreground"
@@ -1227,6 +1094,181 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                             onDraftChange={onWaPesanDraftChange}
                             onCommit={setWaPesan}
                           />
+                        </div>
+                      </article>
+
+                      <RippleButton
+                        type="submit"
+                        disabled={savingSettings}
+                        className="min-h-[44px] w-full"
+                      >
+                        {savingSettings ? "Menyimpan..." : "Simpan Narahubung"}
+                        <RippleButtonRipples />
+                      </RippleButton>
+                    </form>
+                  ) : (
+                    <form onSubmit={saveSettings} className="flex flex-col gap-4">
+                      {/* Pengaturan Sistem Card */}
+                      <article className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs">
+                        <div>
+                          <h2 className="text-base font-semibold">Pengaturan Sistem</h2>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Informasi acara dan fitur pendaftaran publik.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="m_judul_acara"
+                            className="block text-xs font-medium"
+                          >
+                            Judul Acara
+                          </label>
+                          <DraftInput
+                            id="m_judul_acara"
+                            type="text"
+                            required
+                            value={judulAcara}
+                            onDraftChange={onJudulDraftChange}
+                            onCommit={setJudulAcara}
+                            className="mt-1.5 min-h-[44px]"
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-2.5">
+                          <div className="flex min-h-[44px] items-center justify-between gap-4 rounded-lg border px-3.5 py-2.5">
+                            <label htmlFor="m_sw_open" className="text-sm font-medium">
+                              Buka Pendaftaran Publik
+                            </label>
+                            <Switch
+                              id="m_sw_open"
+                              checked={pendaftaranDibuka}
+                              onCheckedChange={setPendaftaranDibuka}
+                            />
+                          </div>
+
+                          <div className="flex min-h-[44px] items-center justify-between gap-4 rounded-lg border px-3.5 py-2.5">
+                            <label htmlFor="m_sw_cetak" className="text-sm font-medium">
+                              Cetak Bukti PDF
+                            </label>
+                            <Switch
+                              id="m_sw_cetak"
+                              checked={cetakKartuAktif}
+                              onCheckedChange={setCetakKartuAktif}
+                            />
+                          </div>
+
+                          <div className="flex min-h-[44px] items-center justify-between gap-4 rounded-lg border px-3.5 py-2.5">
+                            <div>
+                              <label htmlFor="m_sw_wajib_kts" className="text-sm font-medium">
+                                Wajib Upload Foto KTS
+                              </label>
+                              <p className="text-[11px] text-muted-foreground">
+                                Bukti foto santri aktif di form daftar.
+                              </p>
+                            </div>
+                            <Switch
+                              id="m_sw_wajib_kts"
+                              checked={wajibUploadKts}
+                              onCheckedChange={setWajibUploadKts}
+                            />
+                          </div>
+                        </div>
+                      </article>
+
+                      {/* Daftar Asrama Card (collapsible) */}
+                      <article className="flex flex-col rounded-xl border bg-card p-4 shadow-xs">
+                        <button
+                          type="button"
+                          onClick={() => setDaerahListOpen((prev) => !prev)}
+                          aria-expanded={daerahListOpen}
+                          aria-controls="m-daerah-list-panel"
+                          className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-md text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-base font-semibold">Daftar Asrama</h2>
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                              {daerahList.length} asrama
+                            </span>
+                          </div>
+                          <ChevronDown
+                            className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                              daerahListOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+
+                        <div
+                          id="m-daerah-list-panel"
+                          aria-hidden={!daerahListOpen}
+                          inert={!daerahListOpen ? true : undefined}
+                          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                            daerahListOpen
+                              ? "grid-rows-[1fr] opacity-100"
+                              : "grid-rows-[0fr] opacity-0"
+                          }`}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="space-y-3 pt-2">
+                              <div className="grid grid-cols-1 gap-2">
+                                {daerahList.map((item, idx) => (
+                                  <div key={idx} className="flex items-center gap-1.5">
+                                    <DraftInput
+                                      type="text"
+                                      maxLength={20}
+                                      value={item}
+                                      aria-label={`Kode asrama ke-${idx + 1}`}
+                                      transform={(v) => v.toUpperCase()}
+                                      onDraftChange={(val) => onDaerahDraftChange?.(idx, val)}
+                                      onCommit={(val) =>
+                                        setDaerahList((prev) =>
+                                          prev.map((d, i) => (i === idx ? val : d))
+                                        )
+                                      }
+                                      className="min-h-[44px] flex-1 font-medium uppercase"
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={daerahList.length <= 1}
+                                      aria-label={`Hapus asrama ${item || idx + 1}`}
+                                      className="size-[44px] shrink-0 text-destructive hover:text-destructive"
+                                      onClick={() =>
+                                        setDaerahList((prev) =>
+                                          prev.filter((_, i) => i !== idx)
+                                        )
+                                      }
+                                    >
+                                      <Trash2 className="size-4" />
+                                    </Button>
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="flex items-center gap-2 pt-1">
+                                <AddDaerahRow
+                                  disabled={daerahList.length >= 40}
+                                  placeholder="Tambah asrama (misal: H)"
+                                  inputClassName="min-h-[44px] flex-1 uppercase"
+                                  buttonClassName="min-h-[44px] shrink-0"
+                                  buttonSize="default"
+                                  iconClassName="mr-1 size-4"
+                                  onAdd={(code) => {
+                                    if (onAddDaerah) return onAddDaerah(code);
+                                    if (
+                                      daerahList.some((d) => d.trim().toUpperCase() === code)
+                                    ) {
+                                      notify(`Asrama "${code}" sudah ada.`);
+                                      return false;
+                                    }
+                                    setDaerahList((prev) => [...prev, code]);
+                                    return true;
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </article>
 
@@ -1436,6 +1478,35 @@ export function AdminMobileDashboard(props: AdminMobileDashboardProps) {
                   </span>
                   <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border bg-muted px-2 text-xs text-foreground tabular-nums">
                     {cabangList.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection("narahubung");
+                    setMobileView("main");
+                    setMenuOpen(false);
+                  }}
+                  className={`flex min-h-[44px] items-center justify-between rounded-lg px-3 text-sm font-semibold transition-colors ${
+                    activeSection === "narahubung"
+                      ? "bg-muted text-foreground"
+                      : "text-foreground hover:bg-muted/60"
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <MessageCircle
+                      className={`size-4 ${
+                        activeSection === "narahubung"
+                          ? ""
+                          : "text-muted-foreground"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>Narahubung</span>
+                  </span>
+                  <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border bg-muted px-2 text-xs text-foreground tabular-nums">
+                    {waContacts.length}
                   </span>
                 </button>
 

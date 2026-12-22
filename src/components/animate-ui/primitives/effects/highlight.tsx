@@ -432,7 +432,8 @@ function HighlightItem<T extends React.ElementType>({
 
   React.useEffect(() => {
     if (mode !== 'parent') return;
-    let rafId: number;
+    let rafId: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
     let previousBounds: Bounds | null = null;
     const shouldUpdateBounds =
       forceUpdateBounds === true ||
@@ -442,31 +443,55 @@ function HighlightItem<T extends React.ElementType>({
       if (!localRef.current) return;
 
       const bounds = localRef.current.getBoundingClientRect();
-
-      if (shouldUpdateBounds) {
-        if (
-          previousBounds &&
-          previousBounds.top === bounds.top &&
-          previousBounds.left === bounds.left &&
-          previousBounds.width === bounds.width &&
-          previousBounds.height === bounds.height
-        ) {
-          rafId = requestAnimationFrame(updateBounds);
-          return;
-        }
-        previousBounds = bounds;
-        rafId = requestAnimationFrame(updateBounds);
+      if (
+        previousBounds &&
+        previousBounds.top === bounds.top &&
+        previousBounds.left === bounds.left &&
+        previousBounds.width === bounds.width &&
+        previousBounds.height === bounds.height
+      ) {
+        return;
       }
-
+      previousBounds = bounds;
       setBounds(bounds);
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        updateBounds();
+      });
     };
 
     if (isActive) {
       updateBounds();
       setActiveClassName(activeClassName ?? '');
+
+      if (shouldUpdateBounds && localRef.current) {
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(scheduleUpdate);
+          resizeObserver.observe(localRef.current);
+          if (localRef.current.parentElement) {
+            resizeObserver.observe(localRef.current.parentElement);
+          }
+        }
+        window.addEventListener('resize', scheduleUpdate, { passive: true });
+        window.addEventListener('scroll', scheduleUpdate, {
+          passive: true,
+          capture: true,
+        });
+      }
     } else if (!activeValue) clearBounds();
 
-    if (shouldUpdateBounds) return () => cancelAnimationFrame(rafId);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      if (shouldUpdateBounds) {
+        window.removeEventListener('resize', scheduleUpdate);
+        window.removeEventListener('scroll', scheduleUpdate, true);
+      }
+    };
   }, [
     mode,
     isActive,

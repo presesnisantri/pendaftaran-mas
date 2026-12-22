@@ -96,7 +96,8 @@ type TabsContentProps = React.ComponentProps<typeof TabsPrimitive.Content> &
 function TabsContent({
   value,
   forceMount,
-  transition = { duration: 0.5, ease: 'easeInOut' },
+  transition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+  style,
   ...props
 }: TabsContentProps) {
   return (
@@ -104,11 +105,10 @@ function TabsContent({
       <TabsPrimitive.Content asChild forceMount={forceMount} value={value}>
         <motion.div
           data-slot="tabs-content"
-          layout
-          layoutDependency={value}
-          initial={{ opacity: 0, filter: 'blur(4px)' }}
+          initial={{ opacity: 0, filter: 'blur(2px)' }}
           animate={{ opacity: 1, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, filter: 'blur(4px)' }}
+          exit={{ opacity: 0, filter: 'blur(2px)' }}
+          style={{ willChange: 'opacity, filter', ...style }}
           transition={transition}
           {...props}
         />

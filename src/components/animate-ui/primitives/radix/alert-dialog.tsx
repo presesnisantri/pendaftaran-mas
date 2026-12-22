@@ -73,7 +73,8 @@ type AlertDialogOverlayProps = Omit<
   HTMLMotionProps<'div'>;
 
 function AlertDialogOverlay({
-  transition = { duration: 0.2, ease: 'easeInOut' },
+  transition = { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+  style,
   ...props
 }: AlertDialogOverlayProps) {
   return (
@@ -84,9 +85,10 @@ function AlertDialogOverlay({
     >
       <motion.div
         key="alert-dialog-overlay"
-        initial={{ opacity: 0, filter: 'blur(4px)' }}
+        initial={{ opacity: 0, filter: 'blur(2px)' }}
         animate={{ opacity: 1, filter: 'blur(0px)' }}
-        exit={{ opacity: 0, filter: 'blur(4px)' }}
+        exit={{ opacity: 0, filter: 'blur(2px)' }}
+        style={{ willChange: 'opacity, filter', ...style }}
         transition={transition}
         {...props}
       />
@@ -109,11 +111,12 @@ function AlertDialogContent({
   onOpenAutoFocus,
   onCloseAutoFocus,
   onEscapeKeyDown,
-  transition = { type: 'spring', stiffness: 150, damping: 25 },
+  transition = { type: 'spring', stiffness: 320, damping: 28, mass: 0.8 },
+  style,
   ...props
 }: AlertDialogContentProps) {
   const initialRotation =
-    from === 'bottom' || from === 'left' ? '20deg' : '-20deg';
+    from === 'bottom' || from === 'left' ? '12deg' : '-12deg';
   const isVertical = from === 'top' || from === 'bottom';
   const rotateAxis = isVertical ? 'rotateX' : 'rotateY';
 
@@ -130,19 +133,20 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         initial={{
           opacity: 0,
-          filter: 'blur(4px)',
-          transform: `perspective(500px) ${rotateAxis}(${initialRotation}) scale(0.8)`,
+          filter: 'blur(2px)',
+          transform: `perspective(800px) ${rotateAxis}(${initialRotation}) scale(0.94)`,
         }}
         animate={{
           opacity: 1,
           filter: 'blur(0px)',
-          transform: `perspective(500px) ${rotateAxis}(0deg) scale(1)`,
+          transform: `perspective(800px) ${rotateAxis}(0deg) scale(1)`,
         }}
         exit={{
           opacity: 0,
-          filter: 'blur(4px)',
-          transform: `perspective(500px) ${rotateAxis}(${initialRotation}) scale(0.8)`,
+          filter: 'blur(2px)',
+          transform: `perspective(800px) ${rotateAxis}(${initialRotation}) scale(0.94)`,
         }}
+        style={{ willChange: 'transform, opacity, filter', ...style }}
         transition={transition}
         {...props}
       />
