@@ -903,6 +903,83 @@ function sanitizeExcelText(value: unknown): string {
   return str;
 }
 
+const EXCEL_UPPERCASE_WORDS = new Set([
+  "rt",
+  "rw",
+  "mtq",
+  "mfq",
+  "mqk",
+  "mas",
+  "nis",
+  "kts",
+  "dki",
+  "diy",
+  "ntb",
+  "ntt",
+  "ii",
+  "iii",
+  "iv",
+  "vi",
+  "vii",
+  "viii",
+  "ix",
+]);
+
+const EXCEL_LOWERCASE_WORDS = new Set([
+  "dan",
+  "di",
+  "ke",
+  "dari",
+  "yang",
+  "untuk",
+  "atau",
+  "pada",
+  "oleh",
+  "bin",
+  "binti",
+]);
+
+function formatExcelTitleWord(word: string, isFirstWord: boolean): string {
+  const match = word.match(/^([^a-zA-Z0-9]*)([a-zA-Z0-9'.]+)([^a-zA-Z0-9]*)$/);
+  if (!match) return word;
+  const [, prefix, core, suffix] = match;
+  const coreNoDot = core.replace(/\.+$/, "").toLowerCase();
+  const trailingDots = core.slice(coreNoDot.length);
+
+  if (EXCEL_UPPERCASE_WORDS.has(coreNoDot)) {
+    return `${prefix}${coreNoDot.toUpperCase()}${trailingDots}${suffix}`;
+  }
+  if (!isFirstWord && !prefix && EXCEL_LOWERCASE_WORDS.has(coreNoDot) && !trailingDots) {
+    return `${prefix}${coreNoDot}${suffix}`;
+  }
+  return `${prefix}${core.charAt(0).toUpperCase()}${core.slice(1)}${suffix}`;
+}
+
+function sanitizeExcelTitleCase(value: unknown): string {
+  const raw = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+
+  const lower = raw.toLowerCase();
+  let isFirstWord = true;
+  const formatted = lower
+    .split(" ")
+    .map((token) => {
+      const result = token
+        .split(/([-/()])/)
+        .map((part) => {
+          if (!part || /^[-/()]$/.test(part)) return part;
+          const out = formatExcelTitleWord(part, isFirstWord);
+          isFirstWord = false;
+          return out;
+        })
+        .join("");
+      return result;
+    })
+    .join(" ");
+
+  return sanitizeExcelText(formatted);
+}
+
 // Ekspor Excel (.xlsx) dengan filter opsional Asrama/Daerah & Cabang Lomba
 adminRoutes.get("/export", async (c) => {
   const daerahRow = await c.env.DB.prepare(
@@ -962,26 +1039,26 @@ adminRoutes.get("/export", async (c) => {
       key: "cabang_lomba",
       header: "Cabang Lomba",
       width: 24,
-      value: (r) => sanitizeExcelText(r.cabang_nama),
+      value: (r) => sanitizeExcelTitleCase(r.cabang_nama),
     },
     {
       key: "tipe_peserta",
       header: "Tipe Peserta",
       width: 13,
       align: "center",
-      value: (r) => sanitizeExcelText(r.kategori),
+      value: (r) => sanitizeExcelTitleCase(r.kategori),
     },
     {
       key: "kategori_lomba",
       header: "Kategori Lomba",
       width: 16,
-      value: (r) => sanitizeExcelText(r.kategori_pilihan ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.kategori_pilihan ?? ""),
     },
     {
       key: "nama_tim",
       header: "Nama Tim",
       width: 20,
-      value: (r) => sanitizeExcelText(r.nama_tim ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.nama_tim ?? ""),
     },
     {
       key: "urutan_anggota",
@@ -994,13 +1071,13 @@ adminRoutes.get("/export", async (c) => {
       key: "nama_peserta",
       header: "Nama Peserta",
       width: 26,
-      value: (r) => sanitizeExcelText(r.anggota_nama),
+      value: (r) => sanitizeExcelTitleCase(r.anggota_nama),
     },
     {
       key: "peran",
       header: "Peran / Kategori Anggota",
       width: 22,
-      value: (r) => sanitizeExcelText(r.peran ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.peran ?? ""),
     },
     {
       key: "asrama",
@@ -1021,7 +1098,7 @@ adminRoutes.get("/export", async (c) => {
       key: "tempat_lahir",
       header: "Tempat Lahir",
       width: 18,
-      value: (r) => sanitizeExcelText(r.tempat_lahir ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.tempat_lahir ?? ""),
     },
     {
       key: "tanggal_lahir",
@@ -1034,25 +1111,25 @@ adminRoutes.get("/export", async (c) => {
       key: "nama_ayah",
       header: "Nama Ayah",
       width: 24,
-      value: (r) => sanitizeExcelText(r.nama_ayah ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.nama_ayah ?? ""),
     },
     {
       key: "alamat",
       header: "Alamat",
       width: 36,
-      value: (r) => sanitizeExcelText(r.alamat ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.alamat ?? ""),
     },
     {
       key: "kecamatan",
       header: "Kecamatan",
       width: 20,
-      value: (r) => sanitizeExcelText(r.kecamatan ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.kecamatan ?? ""),
     },
     {
       key: "kota",
       header: "Kota/Kabupaten",
       width: 22,
-      value: (r) => sanitizeExcelText(r.kota ?? ""),
+      value: (r) => sanitizeExcelTitleCase(r.kota ?? ""),
     },
     {
       key: "link_naskah",
@@ -1065,7 +1142,7 @@ adminRoutes.get("/export", async (c) => {
       header: "Status",
       width: 14,
       align: "center",
-      value: (r) => sanitizeExcelText(r.status),
+      value: (r) => sanitizeExcelTitleCase(r.status),
     },
     {
       key: "catatan_admin",
