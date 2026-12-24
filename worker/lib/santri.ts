@@ -23,7 +23,15 @@ interface SantriRecord extends SantriProfile {
   biodataTersedia: boolean;
 }
 
-type LookupFailure = { ok: false; status: 400 | 404 | 422 | 502 | 503; error: string };
+type NotFoundReason = "not_found" | "unverified" | "dropped_out";
+
+type LookupFailure = {
+  ok: false;
+  status: 400 | 404 | 422 | 502 | 503;
+  error: string;
+  /** Hanya terisi untuk status 404 */
+  reason?: NotFoundReason;
+};
 
 export type SantriLookupResult = { ok: true; santri: SantriProfile } | LookupFailure;
 
@@ -33,6 +41,12 @@ const UNAVAILABLE: LookupFailure = {
   ok: false,
   status: 502,
   error: "Server data santri sedang bermasalah. Coba lagi beberapa saat, atau hubungi panitia.",
+};
+
+const NOT_FOUND_ERRORS: Record<NotFoundReason, string> = {
+  not_found: "NIS tidak ditemukan di data santri. Periksa kembali NIS, atau hubungi panitia.",
+  unverified: "NIS terdaftar, tetapi santri belum diverifikasi di SIP. Hubungi panitia.",
+  dropped_out: "NIS ini tercatat sebagai santri yang sudah keluar. Hubungi panitia jika keliru.",
 };
 
 /** Mengambil data santri aktif apa adanya dari sip3, tanpa memeriksa syarat lomba. */
@@ -69,16 +83,16 @@ export async function fetchSantri(
     });
     const body = (await res.json().catch(() => null)) as {
       success?: boolean;
+      reason?: string;
       data?: Record<string, unknown>;
     } | null;
 
     // 404 tanpa body sip3 berarti URL salah, bukan santri yang tidak ada
     if (res.status === 404 && body?.success === false) {
-      return {
-        ok: false,
-        status: 404,
-        error: "NIS tidak ditemukan di data santri aktif. Periksa kembali NIS, atau hubungi panitia.",
-      };
+      // sip3 versi lama belum mengirim reason
+      const reason: NotFoundReason =
+        body.reason === "unverified" || body.reason === "dropped_out" ? body.reason : "not_found";
+      return { ok: false, status: 404, error: NOT_FOUND_ERRORS[reason], reason };
     }
     if (!res.ok) {
       console.error(`[santri] sip3 membalas HTTP ${res.status}.`);

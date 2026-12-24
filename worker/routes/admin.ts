@@ -865,7 +865,9 @@ adminRoutes.post("/lengkapi-biodata", async (c) => {
       dilewati.push({ kode: m.kode_pendaftaran, nama: m.nama, nis: m.nis, alasan });
 
     if (!result.ok) {
-      lewati(result.status === 404 ? "NIS tidak ditemukan di SIP" : "Format NIS tidak valid");
+      if (result.reason === "unverified") lewati("Belum diverifikasi di SIP");
+      else if (result.reason === "dropped_out") lewati("Tercatat sudah keluar di SIP");
+      else lewati(result.status === 404 ? "NIS tidak ditemukan di SIP" : "Format NIS tidak valid");
       return;
     }
     const s = result.santri;

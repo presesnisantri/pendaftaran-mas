@@ -8,7 +8,7 @@ Identitas peserta (nama, daerah, kamar) selalu diambil dari sip3 berdasarkan NIS
 2. Browser memanggil `GET /api/public/santri/lookup?nis=...`. API key hanya ada di Worker, tidak pernah sampai ke browser.
 3. Saat submit, browser hanya mengirim NIS dan peran. Worker mengambil ulang data dari sip3, jadi nama atau daerah tidak bisa dipalsukan.
 
-Pendaftaran ditolak bila NIS tidak ditemukan, santri sudah keluar, santri putri, belum punya kamar, daerahnya tidak ada di daftar daerah aktif, atau sip3 tidak bisa dihubungi. Admin tetap bisa mengoreksi data secara manual dari dashboard.
+Pendaftaran ditolak bila NIS tidak ditemukan, santri belum diverifikasi di sip3, santri sudah keluar, santri putri, belum punya kamar, daerahnya tidak ada di daftar daerah aktif, atau sip3 tidak bisa dihubungi. Admin tetap bisa mengoreksi data secara manual dari dashboard.
 
 Pencarian dan pendaftaran masing-masing dibatasi 60 kali per menit per IP (`LOOKUP_LIMITER` di `wrangler.jsonc`).
 
@@ -60,6 +60,14 @@ Menjalankan ulang perintah di langkah 2 membuat key baru dan langsung mematikan 
 ```
 
 `daerah` dan `asrama` bernilai `null` bila santri belum punya kamar. Kode lain: `401` key salah, `403` key tanpa izin `santri:lookup`, `404` santri aktif tidak ditemukan, `422` NIS kosong, `429` lebih dari 300 permintaan per menit.
+
+Respons `404` menyertakan `reason`, yang menentukan pesan untuk pendaftar:
+
+| `reason` | Arti | Tindakan |
+|---|---|---|
+| `not_found` | NIS tidak ada di sip3 | Periksa NIS, atau cari santrinya dengan nama |
+| `unverified` | Santri ada, tetapi belum di-approve | Approve di menu Santri sip3 |
+| `dropped_out` | Santri tercatat sudah keluar | Betulkan statusnya di sip3 bila keliru |
 
 Key ini hanya bisa memakai endpoint tersebut. `alamat` hanya berisi nama desa. NIK, KK, jalan/RT-RW, dan data keluarga selain nama ayah tidak bisa diakses dengannya.
 
