@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { CabangLomba, Env, Variables } from "../types";
 import {
   cleanText,
+  isValidNis,
   normalizeDaerah,
   parseDaerahList,
   parseOpsiList,
@@ -214,9 +215,41 @@ publicRoutes.get("/santri/lookup", async (c) => {
   if (!result.ok) {
     return c.json({ ok: false, error: result.error }, result.status);
   }
-  // Endpoint ini terbuka untuk umum: biodata lain (tanggal lahir, alamat, dst.) tidak boleh ikut terkirim
-  const { nis, nama, daerah, asrama } = result.santri;
-  return c.json({ ok: true, santri: { nis, nama, daerah, asrama } });
+  // Endpoint ini terbuka untuk umum: foto dan biodata lain (tanggal lahir, alamat, dst.) tidak boleh ikut terkirim
+  const { nis, nama, daerah, asrama, foto } = result.santri;
+  return c.json({ ok: true, santri: { nis, nama, daerah, asrama, ada_foto: foto !== "" } });
+});
+
+// Foto hanya diberikan kepada yang tahu tanggal lahir santri, karena NIS saja mudah ditebak.
+publicRoutes.post("/santri/foto", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const nis = cleanText(body?.nis, 25);
+  const tanggalLahir = cleanText(body?.tanggal_lahir, 10);
+  if (!isValidNis(nis) || !/^\d{4}-\d{2}-\d{2}$/.test(tanggalLahir)) {
+    return c.json({ ok: false, error: "Isi tanggal lahir dengan lengkap." }, 400);
+  }
+  if (await isRateLimited(c.env, "lookup", c.req.header("CF-Connecting-IP"))) {
+    return c.json({ ok: false, error: RATE_LIMIT_ERROR }, 429);
+  }
+  const { success } = await c.env.PHOTO_LIMITER.limit({ key: nis.toLowerCase() });
+  if (!success) {
+    return c.json({ ok: false, error: RATE_LIMIT_ERROR }, 429);
+  }
+
+  const settings = await getSettingsMap(c.env.DB);
+  const result = await lookupSantri(c.env, nis, parseDaerahList(settings.daerah_list));
+  if (!result.ok) {
+    return c.json({ ok: false, error: result.error }, result.status);
+  }
+  const { foto, tanggal_lahir } = result.santri;
+  if (!foto || tanggal_lahir.slice(0, 10) !== tanggalLahir) {
+    return c.json(
+      { ok: false, error: "Tanggal lahir tidak cocok dengan data santri. Anda tetap bisa melanjutkan tanpa foto." },
+      422
+    );
+  }
+  return c.json({ ok: true, foto });
 });
 
 publicRoutes.post("/register", async (c) => {

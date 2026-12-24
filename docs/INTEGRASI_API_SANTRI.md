@@ -54,12 +54,13 @@ Menjalankan ulang perintah di langkah 2 membuat key baru dan langsung mematikan 
     "nama_ayah": "Budi Santoso",
     "alamat": "Wonorejo",
     "kecamatan": "Kedungjajang",
-    "kota": "Lumajang"
+    "kota": "Lumajang",
+    "foto": "https://<domain-sip3>/storage/..."
   }
 }
 ```
 
-`daerah` dan `asrama` bernilai `null` bila santri belum punya kamar. Kode lain: `401` key salah, `403` key tanpa izin `santri:lookup`, `404` santri aktif tidak ditemukan, `422` NIS kosong, `429` lebih dari 300 permintaan per menit.
+`foto` bernilai `null` bila santri belum punya foto. Pendaftar harus memasukkan tanggal lahir yang cocok (`POST /api/public/santri/foto`, 5 percobaan per menit per NIS) sebelum foto ditampilkan. Langkah ini opsional dan foto tidak disimpan di database pendaftaran. `daerah` dan `asrama` bernilai `null` bila santri belum punya kamar. Kode lain: `401` key salah, `403` key tanpa izin `santri:lookup`, `404` santri aktif tidak ditemukan, `422` NIS kosong, `429` lebih dari 300 permintaan per menit.
 
 Respons `404` menyertakan `reason`, yang menentukan pesan untuk pendaftar:
 

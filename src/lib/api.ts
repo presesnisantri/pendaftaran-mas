@@ -201,6 +201,9 @@ export interface SantriProfile {
   nama: string;
   daerah: string;
   asrama: string;
+  ada_foto?: boolean;
+  /** Hanya terisi setelah tanggal lahir cocok */
+  foto?: string;
 }
 
 export async function lookupSantriByNis(nis: string): Promise<SantriProfile> {
@@ -208,6 +211,14 @@ export async function lookupSantriByNis(nis: string): Promise<SantriProfile> {
     `/api/public/santri/lookup?nis=${encodeURIComponent(nis.trim())}`
   );
   return res.santri;
+}
+
+export async function fetchSantriPhoto(nis: string, tanggalLahir: string): Promise<string> {
+  const res = await apiJson<{ ok: boolean; foto: string }>("/api/public/santri/foto", {
+    method: "POST",
+    body: JSON.stringify({ nis, tanggal_lahir: tanggalLahir }),
+  });
+  return res.foto;
 }
 
 export function adminFileUrl(

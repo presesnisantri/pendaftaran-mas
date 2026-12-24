@@ -15,6 +15,8 @@ export interface SantriProfile extends SantriBiodata {
   nama: string;
   daerah: string;
   asrama: string;
+  /** URL foto di sip3, kosong bila tidak ada */
+  foto: string;
 }
 
 interface SantriRecord extends SantriProfile {
@@ -48,6 +50,10 @@ const NOT_FOUND_ERRORS: Record<NotFoundReason, string> = {
   unverified: "NIS terdaftar, tetapi santri belum diverifikasi di SIP. Hubungi panitia.",
   dropped_out: "NIS ini tercatat sebagai santri yang sudah keluar. Hubungi panitia jika keliru.",
 };
+
+function photoUrl(value: unknown): string {
+  return typeof value === "string" && /^https?:\/\//.test(value) ? value : "";
+}
 
 /** Mengambil data santri aktif apa adanya dari sip3, tanpa memeriksa syarat lomba. */
 export async function fetchSantri(
@@ -124,6 +130,7 @@ export async function fetchSantri(
       alamat: cleanText(data.alamat, 250),
       kecamatan: cleanText(data.kecamatan, 80),
       kota: cleanText(data.kota, 80),
+      foto: photoUrl(data.foto),
       biodataTersedia: "kecamatan" in data && "nama_ayah" in data && "alamat" in data,
     },
   };

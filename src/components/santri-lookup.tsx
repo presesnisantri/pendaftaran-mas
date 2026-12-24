@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, Loader2, QrCode, Search } from "lucide-react";
-import { lookupSantriByNis, type SantriProfile } from "@/lib/api";
+import { fetchSantriPhoto, lookupSantriByNis, type SantriProfile } from "@/lib/api";
 import { QrScannerModal } from "@/components/qr-scanner-modal";
 import { Button } from "@/components/animate-ui/components/buttons/button";
 import { Input } from "@/components/ui/input";
@@ -12,32 +12,122 @@ const SECONDARY_BUTTON =
 const PRIMARY_BUTTON =
   "h-12 min-h-[48px] rounded-[10px] bg-[#15803D] text-[15px] font-semibold text-white hover:bg-[#166534] dark:bg-[#16A34A] dark:text-white dark:hover:bg-[#15803D]";
 
+function SantriPhoto({ src, nama }: { src: string; nama: string }) {
+  const [failed, setFailed] = React.useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt={`Foto ${nama}`}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="h-28 w-21 shrink-0 rounded-[10px] bg-[#F2F2F7] object-cover dark:bg-[#1F1F1F]"
+    />
+  );
+}
+
 export function SantriIdentity({ santri }: { santri: SantriProfile }) {
   return (
-    <dl className="space-y-3">
-      <div>
-        <dt className={`text-[13px] ${MUTED}`}>Nama</dt>
-        <dd className="text-[18px] font-semibold leading-snug text-black dark:text-[#F5F5F5]">
-          {santri.nama}
-        </dd>
-      </div>
-      <div className="grid grid-cols-3 gap-3 text-black dark:text-[#F5F5F5]">
+    <div className="flex items-start gap-4">
+      {santri.foto && <SantriPhoto key={santri.foto} src={santri.foto} nama={santri.nama} />}
+      <dl className="min-w-0 flex-1 space-y-3">
         <div>
-          <dt className={`text-[13px] ${MUTED}`}>Daerah</dt>
-          <dd className="text-[16px] font-semibold">{santri.daerah}</dd>
-        </div>
-        <div>
-          <dt className={`text-[13px] ${MUTED}`}>Kamar</dt>
-          <dd className="text-[16px] font-semibold">{santri.asrama}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={`text-[13px] ${MUTED}`}>NIS</dt>
-          <dd className="font-mono-code break-all text-[15px] font-medium tabular-nums">
-            {santri.nis}
+          <dt className={`text-[13px] ${MUTED}`}>Nama</dt>
+          <dd className="text-[18px] font-semibold leading-snug text-black dark:text-[#F5F5F5]">
+            {santri.nama}
           </dd>
         </div>
+        <div className="grid grid-cols-3 gap-3 text-black dark:text-[#F5F5F5]">
+          <div>
+            <dt className={`text-[13px] ${MUTED}`}>Daerah</dt>
+            <dd className="text-[16px] font-semibold">{santri.daerah}</dd>
+          </div>
+          <div>
+            <dt className={`text-[13px] ${MUTED}`}>Kamar</dt>
+            <dd className="text-[16px] font-semibold">{santri.asrama}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={`text-[13px] ${MUTED}`}>NIS</dt>
+            <dd className="font-mono-code break-all text-[15px] font-medium tabular-nums">
+              {santri.nis}
+            </dd>
+          </div>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function PhotoUnlock({
+  id,
+  nis,
+  onUnlocked,
+}: {
+  id: string;
+  nis: string;
+  onUnlocked: (foto: string) => void;
+}) {
+  const [tanggalLahir, setTanggalLahir] = React.useState("");
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState("");
+
+  async function unlock() {
+    if (loading || !tanggalLahir) return;
+    setError("");
+    setLoading(true);
+    try {
+      onUnlocked(await fetchSantriPhoto(nis, tanggalLahir));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memuat foto. Coba lagi.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div>
+      <label htmlFor={id} className={`block text-[13px] font-medium ${MUTED}`}>
+        Tanggal lahir santri, untuk menampilkan foto
+      </label>
+      <div className="mt-1.5 flex items-center gap-2">
+        <Input
+          id={id}
+          type="date"
+          value={tanggalLahir}
+          readOnly={loading}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}_error` : undefined}
+          onChange={(e) => {
+            setTanggalLahir(e.target.value);
+            setError("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void unlock();
+            }
+          }}
+          className="h-12 min-h-[48px] min-w-0 flex-1 rounded-[10px] border-0 bg-[#F2F2F7] px-3.5 text-base text-black focus-visible:ring-2 focus-visible:ring-[#15803D] md:text-base dark:bg-[#1F1F1F] dark:text-[#F5F5F5] dark:[color-scheme:dark] dark:focus-visible:ring-[#22C55E]"
+        />
+        <Button
+          type="button"
+          disabled={loading || !tanggalLahir}
+          onClick={() => void unlock()}
+          className={`${SECONDARY_BUTTON} shrink-0 px-4`}
+        >
+          {loading ? "Memuat" : "Lihat foto"}
+        </Button>
       </div>
-    </dl>
+      {error && (
+        <p
+          id={`${id}_error`}
+          role="alert"
+          className="mt-2 text-[13px] font-medium text-red-700 dark:text-red-400"
+        >
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -123,6 +213,13 @@ export function SantriLookup({
           Apakah data ini sudah benar?
         </h2>
         <SantriIdentity santri={found} />
+        {found.ada_foto && !found.foto && (
+          <PhotoUnlock
+            id={`${id}_tanggal_lahir`}
+            nis={found.nis}
+            onUnlocked={(foto) => setFound({ ...found, foto })}
+          />
+        )}
         <div className="grid grid-cols-2 gap-2.5">
           <Button
             type="button"
